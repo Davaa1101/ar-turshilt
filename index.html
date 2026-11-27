@@ -2,132 +2,383 @@
 <html lang="mn">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
 <title>AR туршилт: Гэр</title>
-<meta name="description" content="Монгол гэрийг утасныхаа камераар өрөөндөө харах AR туршилт">
+<meta name="description" content="Утасныхаа камераар Монгол гэрийг шууд харах AR туршилт">
 <script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
-  :root {
-    --bg: #f6f4ef; --card: #ffffff; --text: #1d1b18; --muted: #6b665d;
-    --accent: #d2551a; --accent-text: #ffffff; --border: #e4e0d6; --ok: #1f7a3f; --warn: #a15c00;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #151412; --card: #1f1d1a; --text: #f1eee8; --muted: #a39d92;
-      --accent: #ef6b2c; --accent-text: #ffffff; --border: #34312c; --ok: #5cc584; --warn: #f0b45a;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  }
-  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; }
-  h1 { font-size: 1.6rem; margin: 0 0 4px; }
-  .lead { color: var(--muted); margin: 0 0 16px; }
-  .viewer {
-    background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
-  }
-  model-viewer { width: 100%; height: 62vh; min-height: 340px; background: transparent; --poster-color: transparent; }
-  .ar-btn {
-    position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
-    background: var(--accent); color: var(--accent-text); border: 0; border-radius: 999px;
-    padding: 12px 22px; font: 600 1rem system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0,0,0,.25);
-    cursor: pointer; white-space: nowrap;
-  }
-  .status { padding: 12px 16px; border-top: 1px solid var(--border); font-size: .95rem; }
-  .status.ok { color: var(--ok); }
-  .status.warn { color: var(--warn); }
-  section { margin-top: 20px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
-  section h2 { font-size: 1.1rem; margin: 0 0 8px; }
-  ol, ul { margin: 0; padding-left: 20px; }
-  li { margin: 4px 0; }
-  a { color: var(--accent); }
-  .qr { display: none; gap: 16px; align-items: center; }
-  .qr.show { display: flex; }
-  .qr-box { background: #fff; padding: 8px; border-radius: 8px; line-height: 0; flex: none; }
-  .qr-box svg { width: 148px; height: 148px; }
-  code { font-size: .9em; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff;
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overscroll-behavior: none; }
+  #cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+  body.nocam #cam { display: none; }
+  body.nocam { background: radial-gradient(ellipse at 50% 30%, #3a3f4a 0%, #15171c 70%); }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+
+  .ui { position: fixed; left: 0; right: 0; z-index: 5; pointer-events: none;
+    padding: 0 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .ui > * { pointer-events: auto; }
+  #top { top: calc(env(safe-area-inset-top) + 12px); }
+  #bottom { bottom: calc(env(safe-area-inset-bottom) + 20px); }
+
+  .chip { background: rgba(0,0,0,.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border-radius: 999px; padding: 8px 14px; font-size: .92rem; text-align: center; max-width: 100%; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  button.btn { border: 0; border-radius: 999px; padding: 13px 22px; font: 600 1rem system-ui, sans-serif;
+    color: #fff; background: #ef6b2c; box-shadow: 0 4px 16px rgba(0,0,0,.35); cursor: pointer; }
+  button.btn.ghost { background: rgba(0,0,0,.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  button.btn[hidden] { display: none; }
+
+  #panel { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center;
+    padding: 24px 16px; background: rgba(10,10,12,.82); }
+  #panel.show { display: flex; }
+  #panel .card { background: #1f1d1a; color: #f1eee8; border: 1px solid #34312c; border-radius: 16px;
+    max-width: 420px; width: 100%; padding: 20px; text-align: center; }
+  #panel h2 { margin: 0 0 8px; font-size: 1.2rem; }
+  #panel p { margin: 0 0 16px; color: #c9c3b8; }
+  #panel .qr { background: #fff; display: inline-block; padding: 8px; border-radius: 8px; line-height: 0; margin-bottom: 12px; }
+  #panel .qr svg { width: 160px; height: 160px; }
+  #panel a { color: #ef6b2c; }
+
+  #xrOverlay { position: fixed; inset: 0; pointer-events: none; display: none; }
+  #xrOverlay.on { display: block; }
+  #xrOverlay .ui > * { pointer-events: auto; }
+
+  #mv { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
 </style>
 </head>
 <body>
-<main>
-  <h1>AR туршилт: Монгол гэр</h1>
-  <p class="lead">Гэрийг хуруугаараа эргүүлж харна. Утсан дээр «Өрөөндөө харах» товч дарвал камер нээгдэж, гэр шалан дээр гарч ирнэ.</p>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="gl"></canvas>
 
-  <div class="viewer">
-    <model-viewer id="mv"
-      src="models/ger.glb"
-      alt="Монгол гэрийн 3D загвар"
-      ar ar-modes="webxr scene-viewer quick-look" ar-placement="floor" ar-scale="auto"
-      camera-controls touch-action="pan-y" auto-rotate
-      camera-orbit="30deg 70deg 2.4m" shadow-intensity="1" exposure="1.05"
-      environment-image="neutral">
-      <button slot="ar-button" class="ar-btn">Өрөөндөө харах (AR)</button>
-    </model-viewer>
-    <div id="status" class="status">Төхөөрөмжийг шалгаж байна…</div>
+<div id="top" class="ui"><div id="hint" class="chip">Камерын зөвшөөрөл хүсэж байна…</div></div>
+<div id="bottom" class="ui">
+  <div class="row">
+    <button id="arBtn" class="btn" hidden>Шалан дээр тавих (AR)</button>
+    <button id="centerBtn" class="btn ghost" hidden>Голлуулах</button>
   </div>
+</div>
 
-  <section id="qr" class="qr">
-    <div class="qr-box" id="qrBox"></div>
-    <div>
-      <h2>Утсаараа нээх</h2>
-      <p style="margin:0">Энэ QR кодыг утасныхаа камераар уншуулбал энэ хуудас нээгдэнэ. AR зөвхөн камертай утас, таблет дээр ажиллана.</p>
-    </div>
-  </section>
+<div id="panel"><div class="card" id="panelCard"></div></div>
 
-  <section>
-    <h2>Хэрхэн ашиглах</h2>
-    <ol>
-      <li><b>iPhone, iPad:</b> Safari-аар нээгээд «Өрөөндөө харах» дарна. AR Quick Look нээгдэнэ.</li>
-      <li><b>Android:</b> Chrome-оор нээгээд товч дарна. Утсаа аажуухан хөдөлгөж шалыг таниулаад гэрээ байрлуулна.</li>
-      <li>Хоёр хуруугаар томруулж, жижигрүүлж, эргүүлж болно.</li>
-    </ol>
-  </section>
+<div id="xrOverlay">
+  <div class="ui" style="top: calc(env(safe-area-inset-top) + 12px)"><div id="xrHint" class="chip">Шалыг хайж байна… утсаа аажуухан хөдөлгөнө үү</div></div>
+  <div class="ui" style="bottom: calc(env(safe-area-inset-bottom) + 20px)"><button id="xrExit" class="btn ghost">Гарах</button></div>
+</div>
 
-  <section>
-    <h2>Нэмэлт туршилт (Android)</h2>
-    <p style="margin:0">WebXR hit-test ашиглан шалан дээр дарах бүрт шинэ гэр тавих: <a href="place.html">place.html нээх</a>. iPhone-ий Safari WebXR AR-ийг дэмждэггүй тул энэ хуудас зөвхөн Android Chrome дээр ажиллана.</p>
-  </section>
-</main>
+<!-- iPhone (Quick Look), Android (Scene Viewer)-д жинхэнэ AR нээхэд ашиглана -->
+<model-viewer id="mv" src="models/ger.glb" ar ar-modes="quick-look scene-viewer" ar-placement="floor" ar-scale="auto" loading="eager"></model-viewer>
 
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
 <script type="module">
-  const mv = document.getElementById('mv');
-  const status = document.getElementById('status');
-  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-  function setStatus(text, cls) {
-    status.textContent = text;
-    status.className = 'status' + (cls ? ' ' + cls : '');
+const $ = (id) => document.getElementById(id);
+const video = $('cam'), hint = $('hint'), arBtn = $('arBtn'), centerBtn = $('centerBtn');
+const ua = navigator.userAgent;
+const isMobile = /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isInApp = /FBAN|FBAV|FB_IAB|Instagram|Line\/|KAKAOTALK|Messenger|TikTok/i.test(ua);
+
+function setHint(t) { hint.textContent = t; hint.style.display = t ? '' : 'none'; }
+function showPanel(html) { $('panelCard').innerHTML = html; $('panel').classList.add('show'); }
+function hidePanel() { $('panel').classList.remove('show'); }
+
+// ---------------- three.js ----------------
+const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x000000, 0);
+renderer.shadowMap.enabled = true;
+renderer.xr.enabled = true;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.01, 50);
+scene.add(camera);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f9a, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+sun.position.set(2, 4, 3);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 0.1, far: 12 });
+scene.add(sun);
+
+// Камерын горимын гэр (holder доторх model-ийг хуруугаар эргүүлж, томруулна)
+const holder = new THREE.Group();
+const spin = new THREE.Group();
+holder.add(spin);
+scene.add(holder);
+sun.target = holder;
+
+const shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2),
+  new THREE.ShadowMaterial({ opacity: 0.35 }));
+shadowPlane.receiveShadow = true;
+holder.add(shadowPlane);
+
+let gerTemplate = null;
+new GLTFLoader().load('models/ger.glb', (gltf) => {
+  gerTemplate = gltf.scene;
+  gerTemplate.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  spin.add(gerTemplate.clone());
+}, undefined, () => setHint('3D модел ачаалж чадсангүй. Хуудсаа дахин ачаална уу.'));
+
+// ---------------- Гироскоп (3DoF): утас эргэхэд гэр байрандаа үлдэнэ ----------------
+const zee = new THREE.Vector3(0, 0, 1), euler = new THREE.Euler(), q0 = new THREE.Quaternion();
+const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+let orient = null, gyroActive = false, needCenter = true;
+
+function onOrientation(e) {
+  if (e.alpha == null && e.beta == null) return;
+  orient = e;
+  if (!gyroActive) { gyroActive = true; needCenter = true; }
+}
+function screenAngle() {
+  const a = (screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0;
+  return THREE.MathUtils.degToRad(a);
+}
+function applyOrientation() {
+  const d = THREE.MathUtils.degToRad;
+  euler.set(d(orient.beta || 0), d(orient.alpha || 0), -d(orient.gamma || 0), 'YXZ');
+  camera.quaternion.setFromEuler(euler);
+  camera.quaternion.multiply(q1);
+  camera.quaternion.multiply(q0.setFromAxisAngle(zee, -screenAngle()));
+}
+
+const DIST = 2.4, DROP = 1.3;
+function placeInFront() {
+  const f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  f.y = 0;
+  if (f.lengthSq() < 1e-4) f.set(0, 0, -1);
+  f.normalize();
+  holder.position.set(f.x * DIST, -DROP, f.z * DIST);
+  holder.rotation.y = Math.atan2(-f.x, -f.z); // хаалга хэрэглэгч рүү
+  spin.rotation.y = 0;
+}
+function staticView() {
+  camera.position.set(0, 0, 0);
+  holder.position.set(0, -DROP, -DIST);
+  holder.rotation.y = 0;
+  camera.lookAt(0, -DROP + 0.35, -DIST);
+}
+staticView();
+
+let gyroOn = false, gyroBusy = false;
+async function enableGyro() {
+  if (gyroOn || gyroBusy) return;
+  gyroBusy = true;
+  try {
+    const DOE = window.DeviceOrientationEvent;
+    if (DOE && typeof DOE.requestPermission === 'function') {
+      const r = await DOE.requestPermission();   // iOS: зөвхөн хэрэглэгч дарсны дараа асууж болно
+      if (r !== 'granted') return;
+    }
+    if (!gyroOn) addEventListener('deviceorientation', onOrientation);
+    gyroOn = true;
+    if (stream) setHint(readyHint());
+  } catch { /* хэрэглэгч дараагүй эсвэл гироскопгүй: дараагийн дарахад дахин оролдоно */ }
+  finally { gyroBusy = false; }
+}
+const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function readyHint() {
+  return gyroOn ? 'Утсаа эргүүлэхэд гэр байрандаа үлдэнэ. Хуруугаар эргүүлж, хоёр хуруугаар томруулна.'
+                : 'Дэлгэц дээр нэг дарвал гэр байрандаа тогтоно. Хуруугаар эргүүлж, хоёр хуруугаар томруулна.';
+}
+if (isMobile && !isIOS) enableGyro();
+
+centerBtn.onclick = () => { if (gyroActive) placeInFront(); else { staticView(); spin.rotation.y = 0; } spin.scale.setScalar(1); };
+
+// ---------------- Хуруугаар эргүүлэх / томруулах ----------------
+const pts = new Map();
+let lastX = 0, pinchD = 0, pinchS = 1;
+const canvas = renderer.domElement;
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pts.size === 1) lastX = e.clientX;
+  if (pts.size === 2) { const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); pinchS = spin.scale.x; }
+  if (isMobile && !gyroOn) enableGyro();
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!pts.has(e.pointerId)) return;
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pts.size === 1) { spin.rotation.y += (e.clientX - lastX) * 0.012; lastX = e.clientX; }
+  else if (pts.size === 2 && pinchD > 0) {
+    const [a, b] = [...pts.values()];
+    spin.scale.setScalar(THREE.MathUtils.clamp(pinchS * Math.hypot(a.x - b.x, a.y - b.y) / pinchD, 0.25, 5));
   }
+});
+const up = (e) => { pts.delete(e.pointerId); if (pts.size === 1) lastX = [...pts.values()][0].x; };
+canvas.addEventListener('pointerup', up);
+canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  spin.scale.setScalar(THREE.MathUtils.clamp(spin.scale.x * Math.exp(-e.deltaY * 0.001), 0.25, 5));
+}, { passive: false });
 
-  mv.addEventListener('load', () => {
-    if (mv.canActivateAR) {
-      setStatus('Энэ төхөөрөмж AR дэмжиж байна. Доорх товчийг дарна уу.', 'ok');
-    } else if (isMobile) {
-      setStatus('Энэ хөтөч AR дэмжихгүй байна. iPhone дээр Safari, Android дээр Chrome-оор нээж үзнэ үү. 3D горимоор харах боломжтой.', 'warn');
+// ---------------- Камер ----------------
+let stream = null, camWanted = true;
+async function startCamera() {
+  if (stream || !camWanted) return;
+  if (!navigator.mediaDevices?.getUserMedia) { cameraUnavailable('unsupported'); return; }
+  setHint('Камерын зөвшөөрөл хүсэж байна…');
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+    document.body.classList.remove('nocam');
+    hidePanel();
+    setHint(readyHint());
+    centerBtn.hidden = false;
+  } catch (err) {
+    cameraUnavailable(err && err.name);
+  }
+}
+function stopCamera() {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+  video.srcObject = null;
+}
+function cameraUnavailable(reason) {
+  document.body.classList.add('nocam');
+  centerBtn.hidden = false;
+  setHint('Хуруугаар эргүүлж, хоёр хуруугаар томруулна.');
+  if (!isMobile) return; // компьютер дээр QR panel-ийг доор харуулна
+  let msg;
+  if (isInApp) msg = 'Messenger, Facebook зэрэг апп доторх хөтөч камер нээж чадахгүй. Баруун дээд буланд байгаа ⋯ цэснээс <b>Safari / Chrome-оор нээх</b>-ийг сонгоно уу.';
+  else if (reason === 'NotAllowedError') msg = 'Камерын зөвшөөрөл өгөөгүй байна. Хөтчийн хаягийн мөрний 🔒 (эсвэл iPhone дээр <b>Settings → Safari → Camera</b>) хэсгээс зөвшөөрөөд дахин оролдоно уу.';
+  else if (reason === 'NotFoundError' || reason === 'OverconstrainedError') msg = 'Энэ төхөөрөмж дээр камер олдсонгүй.';
+  else msg = 'Камер нээж чадсангүй. Хуудсаа Safari (iPhone) эсвэл Chrome (Android)-оор нээнэ үү.';
+  showPanel(`<h2>Камер ажиллахгүй байна</h2><p>${msg}</p>
+    <div class="row"><button class="btn" id="retry">Дахин оролдох</button><button class="btn ghost" id="skip">Камергүй үзэх</button></div>`);
+  $('retry').onclick = () => { hidePanel(); startCamera(); };
+  $('skip').onclick = () => { camWanted = false; hidePanel(); setHint('Хуруугаар эргүүлж, хоёр хуруугаар томруулна.'); };
+}
+
+if (isMobile) {
+  startCamera();
+} else {
+  document.body.classList.add('nocam');
+  centerBtn.hidden = false;
+  setHint('Компьютер дээр 3D горимоор харагдаж байна');
+  const qr = window.qrcode ? qrcode(0, 'M') : null;
+  let qrSvg = '';
+  if (qr) { qr.addData(location.href.split('#')[0]); qr.make(); qrSvg = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
+  showPanel(`<h2>Утсаараа нээнэ үү</h2>
+    <p>AR нь камертай утас, таблет дээр ажиллана. QR кодыг утасныхаа камераар уншуулна уу.</p>
+    ${qrSvg ? `<div class="qr">${qrSvg}</div>` : ''}
+    <div class="row"><button class="btn ghost" id="pc3d">Компьютер дээр 3D-ээр үзэх</button></div>`);
+  $('pc3d').onclick = hidePanel;
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && isMobile && !renderer.xr.isPresenting) startCamera();
+});
+
+// ---------------- Жинхэнэ AR ----------------
+// Android + ARCore: WebXR hit-test (шалан дээр тогтоно). iPhone: AR Quick Look. Бусад Android: Scene Viewer.
+const mv = $('mv');
+let xrSupported = false;
+(async () => {
+  try { xrSupported = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar')); } catch {}
+  if (xrSupported) { arBtn.hidden = false; return; }
+  const check = () => { if (mv.canActivateAR) arBtn.hidden = false; };
+  mv.addEventListener('load', check);
+  customElements.whenDefined('model-viewer').then(() => setTimeout(check, 500));
+})();
+
+arBtn.onclick = () => {
+  if (xrSupported) startXR();
+  else { stopCamera(); mv.activateAR(); }
+};
+
+const placed = new THREE.Group();
+scene.add(placed);
+const reticle = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.15, 40).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xffffff }));
+reticle.matrixAutoUpdate = false;
+reticle.visible = false;
+scene.add(reticle);
+let hitSource = null;
+
+async function startXR() {
+  stopCamera(); // ARCore камерыг өөрөө ашиглана
+  let session;
+  try {
+    session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay'], domOverlay: { root: $('xrOverlay') } });
+  } catch (e) {
+    setHint('AR эхлүүлж чадсангүй: ' + (e.message || e.name));
+    startCamera();
+    return;
+  }
+  renderer.xr.setReferenceSpaceType('local');
+  await renderer.xr.setSession(session);
+  holder.visible = false;
+  $('xrOverlay').classList.add('on');
+  $('top').style.display = $('bottom').style.display = 'none';
+  const viewer = await session.requestReferenceSpace('viewer');
+  hitSource = await session.requestHitTestSource({ space: viewer });
+  session.addEventListener('select', () => {
+    if (!reticle.visible || !gerTemplate) return;
+    const g = gerTemplate.clone();
+    const p = new THREE.Vector3();
+    p.setFromMatrixPosition(reticle.matrix);
+    g.position.copy(p);
+    const cp = new THREE.Vector3().setFromMatrixPosition(renderer.xr.getCamera().matrixWorld);
+    g.rotation.y = Math.atan2(cp.x - p.x, cp.z - p.z);
+    placed.add(g);
+  });
+  session.addEventListener('end', () => {
+    hitSource = null;
+    reticle.visible = false;
+    placed.clear();
+    holder.visible = true;
+    $('xrOverlay').classList.remove('on');
+    $('top').style.display = $('bottom').style.display = '';
+    camera.position.set(0, 0, 0);
+    needCenter = true;
+    startCamera();
+  });
+}
+$('xrExit').onclick = () => renderer.xr.getSession()?.end();
+
+// ?debug: хөгжүүлэлтийн үед төлөвийг console-оос шалгах
+if (new URLSearchParams(location.search).has('debug')) {
+  window.__ar = { THREE, camera, holder, renderer, onOrientation, get gyroOn() { return gyroOn; }, get gyroActive() { return gyroActive; } };
+}
+
+// ---------------- Render loop ----------------
+addEventListener('resize', () => {
+  if (renderer.xr.isPresenting) return;
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+renderer.setAnimationLoop((t, frame) => {
+  if (frame && hitSource) {
+    const hits = frame.getHitTestResults(hitSource);
+    if (hits.length) {
+      reticle.visible = true;
+      reticle.matrix.fromArray(hits[0].getPose(renderer.xr.getReferenceSpace()).transform.matrix);
+      $('xrHint').textContent = 'Дэлгэц дээр дарж гэр тавина уу';
     } else {
-      setStatus('Компьютер дээр 3D горимоор харагдаж байна. AR-аар харахын тулд доорх QR кодыг утсаараа уншуулна уу.');
+      reticle.visible = false;
+      $('xrHint').textContent = 'Шалыг хайж байна… утсаа аажуухан хөдөлгөнө үү';
     }
-  });
-
-  mv.addEventListener('error', () => setStatus('3D модел ачаалж чадсангүй. Хуудсаа дахин ачаална уу.', 'warn'));
-
-  mv.addEventListener('ar-status', (e) => {
-    if (e.detail.status === 'failed') {
-      setStatus('AR эхлүүлж чадсангүй. Гэрэлтэй орчинд, хээтэй шал руу чиглүүлээд дахин оролдоно уу.', 'warn');
-    }
-  });
-
-  if (!isMobile && window.qrcode) {
-    const qr = qrcode(0, 'M');
-    qr.addData(location.href.split('#')[0]);
-    qr.make();
-    document.getElementById('qrBox').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
-    document.getElementById('qr').classList.add('show');
+  } else if (gyroActive && orient) {
+    applyOrientation();
+    if (needCenter) { placeInFront(); needCenter = false; }
   }
+  renderer.render(scene, camera);
+});
 </script>
 </body>
 </html>
