@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
-<title>AR туршилт: Гэр</title>
-<meta name="description" content="Утасныхаа камераар Монгол гэрийг шууд харах AR туршилт">
+<title>AR туршилт: Чингис хаан</title>
+<meta name="description" content="Утасныхаа камераар Чингис хаан, Монгол гэрийг шууд харах AR туршилт">
 <script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
@@ -46,6 +46,12 @@
   #xrOverlay.on { display: block; }
   #xrOverlay .ui > * { pointer-events: auto; }
 
+  #models { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(0,0,0,.55);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #models button { border: 0; background: transparent; color: #fff; font: 600 .95rem system-ui, sans-serif;
+    padding: 8px 16px; border-radius: 999px; cursor: pointer; }
+  #models button.on { background: #ef6b2c; }
+
   #mv { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
 </style>
 </head>
@@ -53,7 +59,10 @@
 <video id="cam" playsinline muted autoplay></video>
 <canvas id="gl"></canvas>
 
-<div id="top" class="ui"><div id="hint" class="chip">Камерын зөвшөөрөл хүсэж байна…</div></div>
+<div id="top" class="ui">
+  <div id="models"></div>
+  <div id="hint" class="chip">Камерын зөвшөөрөл хүсэж байна…</div>
+</div>
 <div id="bottom" class="ui">
   <div class="row">
     <button id="arBtn" class="btn" hidden>Шалан дээр тавих (AR)</button>
@@ -69,7 +78,7 @@
 </div>
 
 <!-- iPhone (Quick Look), Android (Scene Viewer)-д жинхэнэ AR нээхэд ашиглана -->
-<model-viewer id="mv" src="models/ger.glb" ar ar-modes="quick-look scene-viewer" ar-placement="floor" ar-scale="auto" loading="eager"></model-viewer>
+<model-viewer id="mv" src="models/chinggis.glb" ar ar-modes="quick-look scene-viewer" ar-placement="floor" ar-scale="auto" autoplay loading="eager"></model-viewer>
 
 <script type="importmap">
 { "imports": {
@@ -103,7 +112,8 @@ const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.01, 5
 scene.add(camera);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f9a, 2.2));
 const sun = new THREE.DirectionalLight(0xffffff, 1.8);
-sun.position.set(2, 4, 3);
+const SUN_OFFSET = new THREE.Vector3(2, 4, 3);
+sun.position.copy(SUN_OFFSET);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 0.1, far: 12 });
@@ -121,12 +131,77 @@ const shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.P
 shadowPlane.receiveShadow = true;
 holder.add(shadowPlane);
 
-let gerTemplate = null;
-new GLTFLoader().load('models/ger.glb', (gltf) => {
-  gerTemplate = gltf.scene;
-  gerTemplate.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  spin.add(gerTemplate.clone());
-}, undefined, () => setHint('3D модел ачаалж чадсангүй. Хуудсаа дахин ачаална уу.'));
+// ---------------- Моделууд ----------------
+const MODELS = {
+  chinggis: { name: 'Чингис хаан', url: 'models/chinggis.glb', dist: 3.2, height: 1.95 },
+  ger:      { name: 'Гэр',         url: 'models/ger.glb',      dist: 2.4, height: 0.75 },
+};
+let current = new URLSearchParams(location.search).get('m');
+if (!MODELS[current]) current = 'chinggis';
+
+const loader = new GLTFLoader();
+const cache = {};
+function loadModel(id) {
+  return (cache[id] ||= loader.loadAsync(MODELS[id].url).then((g) => {
+    g.scene.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    return g;
+  }));
+}
+
+// Нэг хувь (instance): өөрийн AnimationMixer-тэй, "Wave" animation-ийг нэг удаа тоглуулна
+const clock = new THREE.Clock();
+const mixers = new Set();
+function instantiate(gltf) {
+  const obj = gltf.scene.clone(true);
+  let mixer = null, wave = null, timer = 0;
+  if (gltf.animations.length) {
+    mixer = new THREE.AnimationMixer(obj);
+    wave = mixer.clipAction(gltf.animations.find((a) => a.name === 'Wave') || gltf.animations[0]);
+    wave.setLoop(THREE.LoopOnce, 1);
+    mixers.add(mixer);
+  }
+  return {
+    obj,
+    hasWave: !!wave,
+    play(delay = 0) {
+      if (!wave) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => wave.reset().play(), delay);
+    },
+    dispose() { clearTimeout(timer); if (mixer) { mixer.stopAllAction(); mixers.delete(mixer); } },
+  };
+}
+
+let camInst = null;
+async function showModel(id) {
+  current = id;
+  renderSwitcher();
+  mv.src = MODELS[id].url;
+  let gltf;
+  try { gltf = await loadModel(id); }
+  catch { setHint('3D модел ачаалж чадсангүй. Хуудсаа дахин ачаална уу.'); return; }
+  if (current !== id) return;
+  if (camInst) { spin.remove(camInst.obj); camInst.dispose(); }
+  camInst = instantiate(gltf);
+  spin.add(camInst.obj);
+  spin.rotation.y = 0;
+  spin.scale.setScalar(1);
+  if (gyroActive && orient) placeInFront(); else staticView();
+  camInst.play(700); // байрлуулсны дараа даллана
+  if (isMobile && (stream || document.body.classList.contains('nocam'))) setHint(readyHint());
+}
+
+function renderSwitcher() {
+  const box = $('models');
+  box.innerHTML = '';
+  for (const [id, m] of Object.entries(MODELS)) {
+    const b = document.createElement('button');
+    b.textContent = m.name;
+    if (id === current) b.className = 'on';
+    b.onclick = () => { if (id !== current) showModel(id); };
+    box.appendChild(b);
+  }
+}
 
 // ---------------- Гироскоп (3DoF): утас эргэхэд гэр байрандаа үлдэнэ ----------------
 const zee = new THREE.Vector3(0, 0, 1), euler = new THREE.Euler(), q0 = new THREE.Quaternion();
@@ -150,21 +225,23 @@ function applyOrientation() {
   camera.quaternion.multiply(q0.setFromAxisAngle(zee, -screenAngle()));
 }
 
-const DIST = 2.4, DROP = 1.3;
+const DROP = 1.3; // утас шалнаас ойролцоогоор ийм өндөрт байна гэж үзнэ
 function placeInFront() {
+  const dist = MODELS[current].dist;
   const f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   f.y = 0;
   if (f.lengthSq() < 1e-4) f.set(0, 0, -1);
   f.normalize();
-  holder.position.set(f.x * DIST, -DROP, f.z * DIST);
-  holder.rotation.y = Math.atan2(-f.x, -f.z); // хаалга хэрэглэгч рүү
+  holder.position.set(f.x * dist, -DROP, f.z * dist);
+  holder.rotation.y = Math.atan2(-f.x, -f.z); // нүүр нь хэрэглэгч рүү
   spin.rotation.y = 0;
 }
 function staticView() {
+  const m = MODELS[current];
   camera.position.set(0, 0, 0);
-  holder.position.set(0, -DROP, -DIST);
+  holder.position.set(0, -DROP, -m.dist);
   holder.rotation.y = 0;
-  camera.lookAt(0, -DROP + 0.35, -DIST);
+  camera.lookAt(0, -DROP + m.height * 0.5, -m.dist);
 }
 staticView();
 
@@ -186,20 +263,29 @@ async function enableGyro() {
 }
 const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function readyHint() {
+  if (current === 'chinggis') {
+    return gyroOn ? 'Утсаа эргүүлэхэд байрандаа үлдэнэ. Чингис хаан дээр дарвал дахин даллана.'
+                  : 'Дэлгэц дээр нэг дарвал байрандаа тогтож, Чингис хаан дахин даллана.';
+  }
   return gyroOn ? 'Утсаа эргүүлэхэд гэр байрандаа үлдэнэ. Хуруугаар эргүүлж, хоёр хуруугаар томруулна.'
                 : 'Дэлгэц дээр нэг дарвал гэр байрандаа тогтоно. Хуруугаар эргүүлж, хоёр хуруугаар томруулна.';
 }
 if (isMobile && !isIOS) enableGyro();
 
-centerBtn.onclick = () => { if (gyroActive) placeInFront(); else { staticView(); spin.rotation.y = 0; } spin.scale.setScalar(1); };
+centerBtn.onclick = () => {
+  if (gyroActive) placeInFront(); else { staticView(); spin.rotation.y = 0; }
+  spin.scale.setScalar(1);
+  camInst?.play(300);
+};
 
 // ---------------- Хуруугаар эргүүлэх / томруулах ----------------
 const pts = new Map();
-let lastX = 0, pinchD = 0, pinchS = 1;
+let lastX = 0, pinchD = 0, pinchS = 1, tap = null;
 const canvas = renderer.domElement;
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  tap = pts.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
   if (pts.size === 1) lastX = e.clientX;
   if (pts.size === 2) { const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); pinchS = spin.scale.x; }
   if (isMobile && !gyroOn) enableGyro();
@@ -214,7 +300,14 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 const up = (e) => { pts.delete(e.pointerId); if (pts.size === 1) lastX = [...pts.values()][0].x; };
-canvas.addEventListener('pointerup', up);
+canvas.addEventListener('pointerup', (e) => {
+  // Богино дарах (чирээгүй) бол дахин даллана
+  if (tap && pts.size === 1 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10 && performance.now() - tap.t < 400) {
+    camInst?.play(0);
+  }
+  tap = null;
+  up(e);
+});
 canvas.addEventListener('pointercancel', up);
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
@@ -306,6 +399,7 @@ reticle.matrixAutoUpdate = false;
 reticle.visible = false;
 scene.add(reticle);
 let hitSource = null;
+const xrInstances = [];
 
 async function startXR() {
   stopCamera(); // ARCore камерыг өөрөө ашиглана
@@ -325,19 +419,22 @@ async function startXR() {
   $('top').style.display = $('bottom').style.display = 'none';
   const viewer = await session.requestReferenceSpace('viewer');
   hitSource = await session.requestHitTestSource({ space: viewer });
-  session.addEventListener('select', () => {
-    if (!reticle.visible || !gerTemplate) return;
-    const g = gerTemplate.clone();
-    const p = new THREE.Vector3();
-    p.setFromMatrixPosition(reticle.matrix);
-    g.position.copy(p);
+  session.addEventListener('select', async () => {
+    if (!reticle.visible) return;
+    const p = new THREE.Vector3().setFromMatrixPosition(reticle.matrix);
     const cp = new THREE.Vector3().setFromMatrixPosition(renderer.xr.getCamera().matrixWorld);
-    g.rotation.y = Math.atan2(cp.x - p.x, cp.z - p.z);
-    placed.add(g);
+    const inst = instantiate(await loadModel(current));
+    inst.obj.position.copy(p);
+    inst.obj.rotation.y = Math.atan2(cp.x - p.x, cp.z - p.z); // нүүр нь хэрэглэгч рүү
+    placed.add(inst.obj);
+    xrInstances.push(inst);
+    inst.play(400); // байрлуулсны дараа даллана
   });
   session.addEventListener('end', () => {
     hitSource = null;
     reticle.visible = false;
+    xrInstances.forEach((i) => i.dispose());
+    xrInstances.length = 0;
     placed.clear();
     holder.visible = true;
     $('xrOverlay').classList.remove('on');
@@ -351,7 +448,9 @@ $('xrExit').onclick = () => renderer.xr.getSession()?.end();
 
 // ?debug: хөгжүүлэлтийн үед төлөвийг console-оос шалгах
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__ar = { THREE, camera, holder, renderer, onOrientation, get gyroOn() { return gyroOn; }, get gyroActive() { return gyroActive; } };
+  window.__ar = { THREE, scene, camera, holder, spin, renderer, mixers, onOrientation, showModel,
+    get camInst() { return camInst; }, get current() { return current; },
+    get gyroOn() { return gyroOn; }, get gyroActive() { return gyroActive; } };
 }
 
 // ---------------- Render loop ----------------
@@ -368,17 +467,23 @@ renderer.setAnimationLoop((t, frame) => {
     if (hits.length) {
       reticle.visible = true;
       reticle.matrix.fromArray(hits[0].getPose(renderer.xr.getReferenceSpace()).transform.matrix);
-      $('xrHint').textContent = 'Дэлгэц дээр дарж гэр тавина уу';
+      $('xrHint').textContent = current === 'chinggis' ? 'Дэлгэц дээр дарж Чингис хааныг байрлуулна уу' : 'Дэлгэц дээр дарж гэр тавина уу';
     } else {
       reticle.visible = false;
       $('xrHint').textContent = 'Шалыг хайж байна… утсаа аажуухан хөдөлгөнө үү';
     }
   } else if (gyroActive && orient) {
     applyOrientation();
-    if (needCenter) { placeInFront(); needCenter = false; }
+    if (needCenter) { placeInFront(); needCenter = false; camInst?.play(300); }
   }
+  const dt = Math.min(clock.getDelta(), 0.1);
+  mixers.forEach((m) => m.update(dt));
+  sun.position.copy(holder.position).add(SUN_OFFSET);
   renderer.render(scene, camera);
 });
+
+renderSwitcher();
+showModel(current);
 </script>
 </body>
 </html>

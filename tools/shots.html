@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="mn">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Shots</title>
+<style>body{margin:0;background:#222;display:flex;flex-wrap:wrap}img{width:33.3%;object-fit:contain}</style></head>
+<body>
+<!-- Хөгжүүлэлтийн хэрэгсэл: index.html?debug дээр sessionStorage.shots-д хадгалсан render-үүдийг харуулна -->
+<script>
+  try { for (const s of JSON.parse(sessionStorage.getItem('shots') || '[]')) document.body.insertAdjacentHTML('beforeend', `<img src="${s}">`); } catch {}
+</script>
+</body>
+</html>

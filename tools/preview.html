@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Модел шалгах</title>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js"></script>
+<style>
+  body { margin: 0; background: #d9dde3; font: 14px system-ui, sans-serif; }
+  model-viewer { width: 100vw; height: 100vh; }
+  #info { position: fixed; left: 8px; top: 8px; background: #fff; padding: 4px 8px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<!-- Хөгжүүлэлтийн хэрэгсэл: tools/preview.html?m=chinggis&t=1.2&orbit=20deg%2080deg%204m -->
+<div id="info"></div>
+<model-viewer id="mv" camera-controls shadow-intensity="1" environment-image="neutral"></model-viewer>
+<script type="module">
+  const q = new URLSearchParams(location.search);
+  const mv = document.getElementById('mv');
+  mv.src = `../models/${q.get('m') || 'chinggis'}.glb`;
+  if (q.get('orbit')) mv.cameraOrbit = q.get('orbit');
+  if (q.get('target')) mv.cameraTarget = q.get('target');
+  if (q.get('fov')) mv.fieldOfView = q.get('fov');
+  mv.addEventListener('load', () => {
+    const names = mv.availableAnimations;
+    document.getElementById('info').textContent = `animations: ${names.join(', ') || '-'}  t=${q.get('t') ?? 'play'}`;
+    if (!names.length) return;
+    mv.animationName = names[0];
+    if (q.has('t')) { mv.play(); mv.pause(); mv.currentTime = Number(q.get('t')); }
+    else mv.play();
+  });
+</script>
+</body>
+</html>
