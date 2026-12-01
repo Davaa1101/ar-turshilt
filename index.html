@@ -53,6 +53,24 @@
   #models button.on { background: #ef6b2c; }
 
   #mv { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+
+  /* Хичээлийн хадмал ба удирдлага */
+  #lesson { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 8px; pointer-events: auto; }
+  #lesson[hidden] { display: none; }
+  #cap { background: rgba(0,0,0,.62); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border-radius: 16px; padding: 10px 14px; max-height: 22vh; overflow-y: auto; font-size: 1.05rem; line-height: 1.5; }
+  #cap .lh { font-weight: 700; color: #ffcf7a; margin-bottom: 4px; font-size: .95rem; }
+  #cap .lh.on { color: #fff; background: rgba(239,107,44,.55); border-radius: 6px; padding: 0 4px; display: inline-block; }
+  #cap .s { transition: background .2s, color .2s; border-radius: 4px; }
+  #cap .s.on { background: rgba(239,107,44,.55); color: #fff; }
+  #cap .s.dim { color: rgba(255,255,255,.72); }
+  #ctrl { display: flex; align-items: center; justify-content: center; gap: 8px; }
+  #ctrl button { border: 0; width: 46px; height: 46px; border-radius: 50%; font-size: 1.15rem; color: #fff; cursor: pointer;
+    background: rgba(0,0,0,.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #ctrl #lPlay { width: auto; padding: 0 20px; border-radius: 999px; background: #ef6b2c; font: 600 1rem system-ui, sans-serif; }
+  body.has-lesson #bottom .row button.btn { padding: 10px 16px; font-size: .92rem; }
+  body.has-lesson #bottom { gap: 8px; }
+  #ctrl .meta { font-size: .8rem; color: rgba(255,255,255,.85); background: rgba(0,0,0,.5); border-radius: 999px; padding: 4px 10px; }
 </style>
 </head>
 <body>
@@ -64,9 +82,21 @@
   <div id="hint" class="chip">Камерын зөвшөөрөл хүсэж байна…</div>
 </div>
 <div id="bottom" class="ui">
+  <div id="lessonHome" style="width:100%;display:flex;justify-content:center">
+    <div id="lesson" hidden>
+      <div id="cap" aria-live="polite"></div>
+      <div id="ctrl">
+        <button id="lPrev" aria-label="Өмнөх">⏮</button>
+        <button id="lPlay">▶ Ярих</button>
+        <button id="lNext" aria-label="Дараах">⏭</button>
+        <button id="lMute" aria-label="Дуу">🔊</button>
+        <span class="meta" id="lMeta"></span>
+      </div>
+    </div>
+  </div>
   <div class="row">
     <button id="arBtn" class="btn" hidden>Шалан дээр тавих (AR)</button>
-    <button id="centerBtn" class="btn ghost" hidden>Голлуулах</button>
+    <button id="centerBtn" class="btn ghost" hidden aria-label="Голлуулах">⌖ Голлуулах</button>
   </div>
 </div>
 
@@ -74,7 +104,10 @@
 
 <div id="xrOverlay">
   <div class="ui" style="top: calc(env(safe-area-inset-top) + 12px)"><div id="xrHint" class="chip">Шалыг хайж байна… утсаа аажуухан хөдөлгөнө үү</div></div>
-  <div class="ui" style="bottom: calc(env(safe-area-inset-bottom) + 20px)"><button id="xrExit" class="btn ghost">Гарах</button></div>
+  <div class="ui" style="bottom: calc(env(safe-area-inset-bottom) + 20px)">
+    <div id="xrLessonSlot" style="width:100%;display:flex;justify-content:center"></div>
+    <button id="xrExit" class="btn ghost">Гарах</button>
+  </div>
 </div>
 
 <!-- iPhone (Quick Look), Android (Scene Viewer)-д жинхэнэ AR нээхэд ашиглана -->
@@ -88,6 +121,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Narrator } from './js/narrator.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('cam'), hint = $('hint'), arBtn = $('arBtn'), centerBtn = $('centerBtn');
@@ -134,6 +168,8 @@ holder.add(shadowPlane);
 // ---------------- Моделууд ----------------
 const MODELS = {
   chinggis: { name: 'Чингис хаан', url: 'models/chinggis.glb', dist: 3.2, height: 1.95 },
+  // look: камер дүрийн өндрийн хэдэн хувь руу харах (бага бол дүр дэлгэцийн дээд хэсэгт гарч, доор хадмалд зай үлдэнэ)
+  liyuan:   { name: 'Ли Юань',     url: 'models/liyuan.glb',   dist: 3.8, height: 1.9, look: 0.3, lesson: 'lessons/lesson1.json' },
   ger:      { name: 'Гэр',         url: 'models/ger.glb',      dist: 2.4, height: 0.75 },
 };
 let current = new URLSearchParams(location.search).get('m');
@@ -148,19 +184,27 @@ function loadModel(id) {
   }));
 }
 
-// Нэг хувь (instance): өөрийн AnimationMixer-тэй, "Wave" animation-ийг нэг удаа тоглуулна
+// Нэг хувь (instance): өөрийн AnimationMixer-тэй.
+//   Wave — нэг удаа (Чингис хаан даллах), Idle — байнга (амьсгал), Talk — ярьж байх үед давтана.
+//   Mouth node байвал ярих үед амыг нээж хаана (narrator.level-ээр).
 const clock = new THREE.Clock();
 const mixers = new Set();
+const instances = new Set();
 function instantiate(gltf) {
   const obj = gltf.scene.clone(true);
-  let mixer = null, wave = null, timer = 0;
+  const clip = (n) => gltf.animations.find((a) => a.name === n);
+  let mixer = null, wave = null, idle = null, talk = null, timer = 0, talking = false;
   if (gltf.animations.length) {
     mixer = new THREE.AnimationMixer(obj);
-    wave = mixer.clipAction(gltf.animations.find((a) => a.name === 'Wave') || gltf.animations[0]);
-    wave.setLoop(THREE.LoopOnce, 1);
+    if (clip('Wave')) { wave = mixer.clipAction(clip('Wave')); wave.setLoop(THREE.LoopOnce, 1); }
+    if (clip('Idle')) { idle = mixer.clipAction(clip('Idle')); idle.play(); }
+    if (clip('Talk')) { talk = mixer.clipAction(clip('Talk')); }
     mixers.add(mixer);
   }
-  return {
+  const mouth = obj.getObjectByName('Mouth');
+  const mouthBase = mouth ? mouth.scale.y : 1;
+  let mouthOpen = 0;
+  const inst = {
     obj,
     hasWave: !!wave,
     play(delay = 0) {
@@ -168,8 +212,59 @@ function instantiate(gltf) {
       clearTimeout(timer);
       timer = setTimeout(() => wave.reset().play(), delay);
     },
-    dispose() { clearTimeout(timer); if (mixer) { mixer.stopAllAction(); mixers.delete(mixer); } },
+    setTalking(on) {
+      if (!talk || on === talking) return;
+      talking = on;
+      if (on) { talk.reset().setEffectiveWeight(1).fadeIn(0.35).play(); idle?.fadeOut(0.35); }
+      else { talk.fadeOut(0.5); idle?.reset().setEffectiveWeight(1).fadeIn(0.5).play(); }
+    },
+    updateMouth(level, dt) {
+      if (!mouth) return;
+      mouthOpen += (level - mouthOpen) * Math.min(1, dt * 18); // зөөлрүүлэх
+      mouth.scale.y = mouthBase + mouthOpen * 1.05;
+    },
+    dispose() {
+      clearTimeout(timer);
+      if (mixer) { mixer.stopAllAction(); mixers.delete(mixer); }
+      instances.delete(inst);
+    },
   };
+  instances.add(inst);
+  return inst;
+}
+
+// ---------------- Хичээл уншигч ----------------
+const narrator = new Narrator({ onChange: renderLesson });
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+const MODE_LABEL = { audio: 'Бичлэг', mn: 'Монгол хоолой', ru: 'Ойролцоо дуудлага', silent: 'Дуугүй' };
+function renderLesson(st) {
+  if (!st) return;
+  // Дэлгэц багатай тул зөвхөн одоогийн өгүүлбэрийг харуулна (бичлэгтэй үед бүтэн догол мөр)
+  const cap = $('cap');
+  const body = st.activeSentence < 0 && st.mode === 'audio' && st.playing
+    ? st.sentences.map((s) => `<span class="s">${esc(s)}</span>`).join(' ')
+    : `<span class="s ${st.playing && st.activeSentence >= 0 ? 'on' : ''}">${esc(st.sentences[Math.max(0, st.activeSentence)])}</span>`;
+  cap.innerHTML = (st.heading ? `<div class="lh ${st.headingActive && st.playing ? 'on' : ''}">${esc(st.heading)}</div>` : '') + body;
+  cap.scrollTop = 0;
+  $('lPlay').textContent = st.playing ? '⏸ Түр зогсоох' : st.ended ? '↻ Дахин' : st.index > 1 ? '▶ Үргэлжлүүлэх' : '▶ Ярих';
+  $('lMute').textContent = st.muted ? '🔇' : '🔊';
+  $('lMeta').textContent = `${st.index}/${st.total}` + (st.mode && st.playing ? ` · ${MODE_LABEL[st.mode]}` : '');
+  instances.forEach((i) => i.setTalking(st.playing));
+}
+$('lPlay').onclick = () => narrator.toggle();
+$('lPrev').onclick = () => narrator.prev();
+$('lNext').onclick = () => narrator.next();
+$('lMute').onclick = () => narrator.setMuted(!narrator.muted);
+
+async function setupLesson(id) {
+  const url = MODELS[id].lesson;
+  document.body.classList.toggle('has-lesson', !!url);
+  arBtn.textContent = url ? 'AR-аар тавих' : 'Шалан дээр тавих (AR)';
+  if (!url) { narrator.pause(); $('lesson').hidden = true; return; }
+  try {
+    await narrator.load(url);
+    if (current === id) $('lesson').hidden = false;
+  } catch { setHint('Хичээлийн текстийг ачаалж чадсангүй.'); }
 }
 
 let camInst = null;
@@ -177,6 +272,7 @@ async function showModel(id) {
   current = id;
   renderSwitcher();
   mv.src = MODELS[id].url;
+  setupLesson(id);
   let gltf;
   try { gltf = await loadModel(id); }
   catch { setHint('3D модел ачаалж чадсангүй. Хуудсаа дахин ачаална уу.'); return; }
@@ -188,6 +284,7 @@ async function showModel(id) {
   spin.scale.setScalar(1);
   if (gyroActive && orient) placeInFront(); else staticView();
   camInst.play(700); // байрлуулсны дараа даллана
+  camInst.setTalking(narrator.playing && !!MODELS[id].lesson);
   if (isMobile && (stream || document.body.classList.contains('nocam'))) setHint(readyHint());
 }
 
@@ -241,7 +338,7 @@ function staticView() {
   camera.position.set(0, 0, 0);
   holder.position.set(0, -DROP, -m.dist);
   holder.rotation.y = 0;
-  camera.lookAt(0, -DROP + m.height * 0.5, -m.dist);
+  camera.lookAt(0, -DROP + m.height * (m.look ?? 0.5), -m.dist);
 }
 staticView();
 
@@ -263,6 +360,10 @@ async function enableGyro() {
 }
 const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function readyHint() {
+  if (MODELS[current].lesson) {
+    return gyroOn ? '«▶ Ярих» дарвал Ли Юань түүхээ ярьж эхэлнэ. Утсаа эргүүлэхэд байрандаа үлдэнэ.'
+                  : '«▶ Ярих» дарвал Ли Юань түүхээ ярьж эхэлнэ. Дэлгэц дээр нэг дарвал байрандаа тогтоно.';
+  }
   if (current === 'chinggis') {
     return gyroOn ? 'Утсаа эргүүлэхэд байрандаа үлдэнэ. Чингис хаан дээр дарвал дахин даллана.'
                   : 'Дэлгэц дээр нэг дарвал байрандаа тогтож, Чингис хаан дахин даллана.';
@@ -301,9 +402,9 @@ canvas.addEventListener('pointermove', (e) => {
 });
 const up = (e) => { pts.delete(e.pointerId); if (pts.size === 1) lastX = [...pts.values()][0].x; };
 canvas.addEventListener('pointerup', (e) => {
-  // Богино дарах (чирээгүй) бол дахин даллана
+  // Богино дарах (чирээгүй): хичээлтэй дүр бол ярих/зогсох, бусад нь дахин даллана
   if (tap && pts.size === 1 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10 && performance.now() - tap.t < 400) {
-    camInst?.play(0);
+    if (MODELS[current].lesson) narrator.toggle(); else camInst?.play(0);
   }
   tap = null;
   up(e);
@@ -415,6 +516,7 @@ async function startXR() {
   renderer.xr.setReferenceSpaceType('local');
   await renderer.xr.setSession(session);
   holder.visible = false;
+  $('xrLessonSlot').appendChild($('lesson')); // хадмал, удирдлагыг AR дотор харуулна
   $('xrOverlay').classList.add('on');
   $('top').style.display = $('bottom').style.display = 'none';
   const viewer = await session.requestReferenceSpace('viewer');
@@ -429,6 +531,10 @@ async function startXR() {
     placed.add(inst.obj);
     xrInstances.push(inst);
     inst.play(400); // байрлуулсны дараа даллана
+    if (MODELS[current].lesson) {
+      if (!narrator.playing) narrator.play(); // байрлуулмагц ярьж эхэлнэ
+      else inst.setTalking(true);
+    }
   });
   session.addEventListener('end', () => {
     hitSource = null;
@@ -437,6 +543,7 @@ async function startXR() {
     xrInstances.length = 0;
     placed.clear();
     holder.visible = true;
+    $('lessonHome').appendChild($('lesson'));
     $('xrOverlay').classList.remove('on');
     $('top').style.display = $('bottom').style.display = '';
     camera.position.set(0, 0, 0);
@@ -448,7 +555,7 @@ $('xrExit').onclick = () => renderer.xr.getSession()?.end();
 
 // ?debug: хөгжүүлэлтийн үед төлөвийг console-оос шалгах
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__ar = { THREE, scene, camera, holder, spin, renderer, mixers, onOrientation, showModel,
+  window.__ar = { THREE, scene, camera, holder, spin, renderer, mixers, onOrientation, showModel, narrator, instances,
     get camInst() { return camInst; }, get current() { return current; },
     get gyroOn() { return gyroOn; }, get gyroActive() { return gyroActive; } };
 }
@@ -467,7 +574,7 @@ renderer.setAnimationLoop((t, frame) => {
     if (hits.length) {
       reticle.visible = true;
       reticle.matrix.fromArray(hits[0].getPose(renderer.xr.getReferenceSpace()).transform.matrix);
-      $('xrHint').textContent = current === 'chinggis' ? 'Дэлгэц дээр дарж Чингис хааныг байрлуулна уу' : 'Дэлгэц дээр дарж гэр тавина уу';
+      $('xrHint').textContent = current === 'ger' ? 'Дэлгэц дээр дарж гэр тавина уу' : `Дэлгэц дээр дарж ${MODELS[current].name}-г байрлуулна уу`;
     } else {
       reticle.visible = false;
       $('xrHint').textContent = 'Шалыг хайж байна… утсаа аажуухан хөдөлгөнө үү';
@@ -478,6 +585,8 @@ renderer.setAnimationLoop((t, frame) => {
   }
   const dt = Math.min(clock.getDelta(), 0.1);
   mixers.forEach((m) => m.update(dt));
+  const lvl = narrator.level(clock.elapsedTime);
+  instances.forEach((i) => i.updateMouth(lvl, dt));
   sun.position.copy(holder.position).add(SUN_OFFSET);
   renderer.render(scene, camera);
 });

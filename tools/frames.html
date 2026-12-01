@@ -14,7 +14,8 @@
 </head>
 <body>
 <!-- Хөгжүүлэлтийн хэрэгсэл: animation-ийн тодорхой агшнуудыг зургаар гаргана.
-     tools/frames.html?m=chinggis&t=0,0.5,1.1,1.4,2.0,3.2&yaw=0 -->
+     tools/frames.html?m=chinggis&t=0,0.5,1.1,1.4,2.0,3.2&yaw=0
+     tools/frames.html?m=liyuan&a=Talk&t=0,0.8,2.4&mouth=1  (a = animation нэр, mouth = амны нээлт) -->
 <div id="grid"></div>
 <script type="importmap">
 { "imports": {
@@ -41,7 +42,9 @@ const cam = new THREE.PerspectiveCamera(35, W / H, 0.01, 50);
 const d = size.y * 1.9;
 cam.position.set(c.x, c.y + size.y * 0.05, c.z + d); cam.lookAt(c);
 const mixer = new THREE.AnimationMixer(root);
-const clip = gltf.animations[0];
+const clip = gltf.animations.find((a) => a.name === q.get('a')) || gltf.animations[0];
+const mouth = root.getObjectByName('Mouth');
+if (mouth && q.has('mouth')) mouth.scale.y = Number(q.get('mouth'));
 const action = clip ? mixer.clipAction(clip) : null;
 if (action) action.play();
 const grid = document.getElementById('grid');
