@@ -56,19 +56,26 @@ function cropTex({ cx, cy, rx, ry, size = 128, fill, inner = 0.72, rot = 0, cont
   }
   return encodePNG({ w: size, h: size, data });
 }
-// Нүүр: толгойн локал координат (x, y) ↔ зургийн пиксел. Нүд (244,189)/(276,193), хамрын үзүүр (260,214), ам (254,234).
-const FACE_K = 0.0022;            // м/пиксел (нүд хоорондын зай 32 px ≈ 7 см)
-const FACE_C = [260, 191, 0.15];  // зургийн (260,191) цэг -> толгойн y = 0.15 (нүдний түвшин), x = 0
-const FACE_BOX = { x0: -0.08, x1: 0.09, y0: 0.02, y1: 0.2 };
-const facePx = (x, y) => [FACE_C[0] + x / FACE_K, FACE_C[1] + (FACE_C[2] - y) / FACE_K];
-function faceTex(size = 128) {
-  const [ax, ay] = facePx(FACE_BOX.x0, FACE_BOX.y1), [bx, by] = facePx(FACE_BOX.x1, FACE_BOX.y0);
+// ---------- Нүүр: хөргийн хэмжээсээр ----------
+// Хөрөг дээр нүүр бага зэрэг (дүрийн баруун тийш) эргэсэн тул урдаас харахад тэгш биш харагддаг.
+// Иймээс нүүрний ойрын (зураг дээрх баруун) хагасыг авч, эргэлтийн нарийслыг засаж (FACE_SX), хамрын голоор толин тусгал хийнэ.
+// Хөрөг дээрх хэмжээ (пиксел): хамар/амны гол x=256, нүд y=192.5 (x=277), хөмсөг 180, хамрын үзүүр 216, ам 236, эрүү 248,
+// нүүрний ирмэг x=304, чих 306–320, малгайн хормой ~175, урд оройн дээд 143, арын оройн дээд 119.
+const FACE_K = 0.0021;    // м/пиксел (нүд хоорондын зай ≈ 6.7 см, нүүрний өргөн ≈ 15 см)
+const FACE_SX = 0.76;     // ойрын хагасын хэвтээ нарийсал (эргэлтийн засвар)
+const NOSE_SX = 256, EYE_SY = 192.5, EYE_Y = 0.155;
+const fy = (sy) => EYE_Y - (sy - EYE_SY) * FACE_K;                    // зургийн y -> толгойн y
+const fx = (sx) => (sx - NOSE_SX) * FACE_SX * FACE_K;                  // зургийн x (ойрын хагас) -> толгойн |x|
+const facePx = (x, y) => [NOSE_SX + Math.abs(x) / (FACE_K * FACE_SX), EYE_SY + (EYE_Y - y) / FACE_K];
+const FACE_BOX = { x0: -0.09, x1: 0.09, y0: 0.022, y1: 0.2 };
+const FACE_MASK = { cy: 0.115, rx: fx(304), ry: 0.088 };              // нүүрний хүрээ (гадна нь арьсны өнгө)
+function faceTex(size = 160) {
   const data = new Uint8Array(size * size * 4);
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
-    const px = ax + (bx - ax) * (i + 0.5) / size, py = ay + (by - ay) * (j + 0.5) / size;
-    const c = grade(sample(portrait, px, py), 1.3); // нүд, хөмсөгийг тодруулна
-    // Нүүрний эллипсээс гадна (дэвсгэр, малгай, чих) арьсны өнгө рүү шилжинэ
-    const d = Math.hypot((px - 266) / 31, (py - 207) / 39), t = Math.min(1, Math.max(0, (d - 0.78) / 0.22));
+    const x = FACE_BOX.x0 + (FACE_BOX.x1 - FACE_BOX.x0) * (i + 0.5) / size;
+    const y = FACE_BOX.y1 - (FACE_BOX.y1 - FACE_BOX.y0) * (j + 0.5) / size;
+    const c = grade(sample(portrait, ...facePx(x, y)), 1.3); // нүд, хөмсөгийг тодруулна
+    const d = Math.hypot(x / FACE_MASK.rx, (y - FACE_MASK.cy) / FACE_MASK.ry), t = Math.min(1, Math.max(0, (d - 0.82) / 0.18));
     const k = t * t * (3 - 2 * t), o = (j * size + i) * 4;
     for (let ch = 0; ch < 3; ch++) data[o + ch] = Math.round(c[ch] * (1 - k) + SKIN_RGB[ch] * k);
     data[o + 3] = 255;
@@ -125,23 +132,24 @@ function decal(mesh, mat, w, h, surf, phi, yc, off = 0.0025) {
   add(mesh, mat, wrap(gridG(w, h, 20, 20), surf, phi, yc, off));
 }
 
+// Толгойн урд гадаргуу: эллипсоидуудын зөөлөн нэгдэл (smooth max) — огтлолцол дээр гэрлийн ирмэг гарахгүй.
+function frontSurf(ellipsoids, x, y, K = 0.012) {
+  let best = null;
+  for (const { c, r } of ellipsoids) {
+    const dx = (x - c[0]) / r[0], dy = (y - c[1]) / r[1], q = 1 - dx * dx - dy * dy;
+    if (q <= 0.02) continue;
+    const dz = Math.sqrt(q), z = c[2] + r[2] * dz;
+    const nv = [dx / r[0], dy / r[1], dz / r[2]], l = Math.hypot(...nv), nn = nv.map((v) => v / l);
+    if (!best) { best = { z, n: nn }; continue; }
+    const h = Math.min(1, Math.max(0, 0.5 + (z - best.z) / (2 * K)));
+    const nb = best.n.map((v, i) => v * (1 - h) + nn[i] * h), lb = Math.hypot(...nb);
+    best = { z: best.z * (1 - h) + z * h + K * h * (1 - h), n: nb.map((v) => v / lb) };
+  }
+  return best && best.n[2] > 0.25 ? best : null; // хэт хажуу тал руу харсан хэсгийг алгасна
+}
 // Нүүрний текстурыг толгойн урд гадаргуу дээр урдаас тусгана (projection).
-// Гадаргуу = эллипсоидуудын урд гадаргуугийн зөөлөн нэгдэл (smooth max) — огтлолцол дээр гэрлийн ирмэг гарахгүй.
-function faceDecal(mesh, mat, ellipsoids, { x0, x1, y0, y1 }, n = 56, off = 0.0012, K = 0.012) {
-  const surf = (x, y) => {
-    let best = null;
-    for (const { c, r } of ellipsoids) {
-      const dx = (x - c[0]) / r[0], dy = (y - c[1]) / r[1], q = 1 - dx * dx - dy * dy;
-      if (q <= 0.02) continue;
-      const dz = Math.sqrt(q), z = c[2] + r[2] * dz;
-      const nv = [dx / r[0], dy / r[1], dz / r[2]], l = Math.hypot(...nv), nn = nv.map((v) => v / l);
-      if (!best) { best = { z, n: nn }; continue; }
-      const h = Math.min(1, Math.max(0, 0.5 + (z - best.z) / (2 * K)));
-      const nb = best.n.map((v, i) => v * (1 - h) + nn[i] * h), lb = Math.hypot(...nb);
-      best = { z: best.z * (1 - h) + z * h + K * h * (1 - h), n: nb.map((v) => v / lb) };
-    }
-    return best && best.n[2] > 0.25 ? best : null; // хэт хажуу тал руу харсан хэсгийг алгасна
-  };
+function faceDecal(mesh, mat, ellipsoids, { x0, x1, y0, y1 }, n = 64, off = 0.0012) {
+  const surf = (x, y) => frontSurf(ellipsoids, x, y);
   const pos = [], nrm = [], uv = [], idx = [], ok = [];
   for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
     const x = x0 + (x1 - x0) * i / n, y = y1 - (y1 - y0) * j / n, s = surf(x, y);
@@ -196,51 +204,53 @@ add(body, M.BELT, xf(frustumG(BELT.r0, BELT.r1, BELT.y0, BELT.y1), { s: [1, 1, B
 for (let i = -5; i <= 5; i++) add(body, M.JADE, wrap(xf(sphereG(1, 12, 8), { s: [0.026, 0.026, 0.008] }), BELT, i * 0.33, 1.17, 0.004));
 
 // ---------- Толгой (node: Head, тэнхлэг нь хүзүүн дээр) ----------
-const HEAD_Y = 1.55;
+// Бүх хэмжээг хөрөг зургаас (fx, fy) авна: нүүрний өргөн, эрүү, хамар, чих, малгайн өндөр.
+const HEAD_Y = 1.51;
+const HEAD_S = 1.15; // хөрөг дээр толгой (малгайтай) нийт өндрийн ~17% тул бага зэрэг томруулна
 const head = newMesh();
 // Толгойн хэлбэр (эллипсоидууд). Нүүрний зургийг эдгээрийн урд гадаргуу дээр тусгана.
 const HEAD_E = [
-  { c: [0, 0.13, 0], r: [0.108, 0.1188, 0.108] },     // гавал
-  { c: [0, 0.085, 0.004], r: [0.102, 0.07, 0.092] },  // дүүрэн доод нүүр, хацар
-  { c: [0, 0.118, 0.106], r: [0.018, 0.025, 0.019] }, // хамар
+  { c: [0, 0.152, -0.008], r: [fx(304) + 0.006, 0.106, 0.097] },        // гавал: нүдний түвшинд нүүрний ирмэгтэй тэнцүү өргөн, орой нь малгай дотор
+  { c: [0, 0.085, 0.006], r: [fx(300) + 0.003, 0.058, 0.085] },          // эрүү, хацар: амны түвшинд хөргийн эрүүний өргөн
+  { c: [0, (fy(216) + EYE_Y) / 2 - 0.002, 0.083], r: [0.014, 0.025, 0.016] }, // хамар: нүднээс хамрын үзүүр хүртэл
 ];
 for (const { c, r } of HEAD_E) add(head, M.SKIN, xf(sphereG(1, 32, 18), { s: r, t: c }));
-// Нүүр: хөрөг зургийн нүд, хөмсөг, хамар, сахлыг шууд ашиглана
+// Нүүр: хөрөг зургийн нүд, хөмсөг, хамар, сахлыг шууд ашиглана (тэгш хэмтэй болгосон)
 faceDecal(head, M.FACE, HEAD_E, FACE_BOX);
+const EAR = { x: (fx(306) + fx(320)) / 2, y: (fy(184) + fy(222)) / 2, h: (fy(184) - fy(222)) / 2 };
 for (const sx of [-1, 1]) {
-  add(head, M.SKIN, xf(sphereG(0.024, 12, 8), { s: [0.5, 1, 0.8], t: [sx * 0.106, 0.13, 0] }));     // чих
-  add(head, M.HAIR, xf(sphereG(1, 12, 8), { s: [0.018, 0.055, 0.035], t: [sx * 0.096, 0.095, 0.025] })); // шанааны сахал
+  add(head, M.SKIN, xf(sphereG(1, 14, 10), { s: [0.01, EAR.h * 0.9, 0.02], t: [sx * (EAR.x - 0.004), EAR.y, -0.014] })); // чих
 }
-// Эрүүг бүрхсэн сахал + цээж хүртэл унжсан урт сахал (урагш хазайсан тул цээжинд шингэхгүй)
-add(head, M.HAIR, xf(sphereG(1, 24, 12), { s: [0.092, 0.05, 0.072], t: [0, 0.005, 0.03] }));
-// Урт сахал хоёр хэсэгтэй: эрүүнээс захын дээгүүр урагш, дараа нь цээжин дээгүүр доош унжина (хөрөг дээрх шиг бүс хүртэл)
-const BEARD_JOINT = [0, 0.012 - 0.12 * Math.cos(0.9), 0.07 + 0.12 * Math.sin(0.9)];
-add(head, M.HAIR, xf(frustumG(0.06, 0.082, -0.12, 0, 32), { s: [1, 1, 0.42], rx: -0.9, t: [0, 0.012, 0.07] }));
-add(head, M.HAIR, xf(sphereG(1, 20, 10), { s: [0.06, 0.03, 0.026], t: BEARD_JOINT }));
-add(head, M.HAIR, xf(frustumG(0.012, 0.06, -0.22, 0, 32), { s: [1, 1, 0.42], rx: -0.3, t: BEARD_JOINT }));
-// Хар малгай (幞头 футоу): духны тууз, урд намхан бөмбөгөр, ард өндөр бөмбөгөр, ард уясан хоёр тууз мөр хүртэл унжина
-add(head, M.HAIR, xf(frustumG(0.112, 0.108, 0.188, 0.25, 40), { s: [1, 1, 1.04] }));
-add(head, M.HAIR, xf(sphereG(0.11, 32, 16), { s: [1, 0.45, 1.04], t: [0, 0.25, 0] }));
-add(head, M.HAIR, xf(sphereG(0.085, 24, 14), { s: [1.08, 1.3, 0.98], t: [0, 0.305, -0.03] }));
-add(head, M.HAIR, xf(sphereG(0.03, 12, 8), { t: [0, 0.26, -0.1] }));
-for (const sx of [-1, 1]) {
-  add(head, M.HAIR, xf(boxG(0.034, 0.19, 0.006), { rz: sx * 0.5, t: [sx * 0.085, 0.16, -0.105] }));
-  add(head, M.HAIR, xf(boxG(0.034, 0.2, 0.006), { rz: sx * 0.15, t: [sx * 0.14, -0.01, -0.11] }));
+// Эрүүг бүрхсэн сахал (амны доороос) + цээж хүртэл унжсан урт сахал (урагш хазайсан тул цээжинд шингэхгүй)
+const CHIN_Y = fy(248);
+add(head, M.HAIR, xf(sphereG(1, 24, 12), { s: [0.078, 0.045, 0.075], t: [0, CHIN_Y - 0.003, 0.02] }));
+const B0 = [0, CHIN_Y - 0.008, 0.055];
+const BEARD_JOINT = [0, B0[1] - 0.11 * Math.cos(0.9), B0[2] + 0.11 * Math.sin(0.9)];
+add(head, M.HAIR, xf(frustumG(0.058, 0.076, -0.11, 0, 32), { s: [1, 1, 0.36], rx: -0.9, t: B0 }));
+add(head, M.HAIR, xf(sphereG(1, 20, 10), { s: [0.058, 0.028, 0.021], t: BEARD_JOINT }));
+add(head, M.HAIR, xf(frustumG(0.012, 0.058, -0.21, 0, 32), { s: [1, 1, 0.34], rx: -0.42, t: BEARD_JOINT }));
+// Хар малгай (幞头 футоу) — хөргийн өндрөөр: хормой (~175), урд орой (143), арын өндөр орой (119)
+const BRIM_Y = fy(175) - 0.006, FRONT_TOP = fy(143) + 0.012, BACK_TOP = fy(119);
+add(head, M.HAIR, xf(frustumG(0.09, 0.088, BRIM_Y, BRIM_Y + 0.03, 40), { s: [1, 1, 1.12], t: [0, 0, -0.008] }));
+add(head, M.HAIR, xf(sphereG(0.088, 32, 16), { s: [1, (FRONT_TOP - BRIM_Y - 0.03) / 0.088, 1.12], t: [0, BRIM_Y + 0.03, -0.008] }));
+add(head, M.HAIR, xf(sphereG(1, 24, 14), { s: [0.064, 0.054, 0.06], t: [0, BACK_TOP - 0.054, -0.035] }));
+add(head, M.HAIR, xf(sphereG(0.022, 12, 8), { t: [0, BRIM_Y + 0.045, -0.095] }));                      // арын зангидаа
+for (const sx of [-1, 1]) { // зангидаанаас гадагш-доош мөр хүртэл унжсан хоёр тууз
+  const k0 = [sx * 0.02, BRIM_Y + 0.045], k1 = [sx * 0.095, BRIM_Y - 0.02], k2 = [sx * 0.125, CHIN_Y - 0.04];
+  const seg = (a, b, z) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    add(head, M.HAIR, xf(boxG(0.03, len, 0.006), { rz: Math.atan2(dx, -dy), t: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, z] }));
+  };
+  seg(k0, k1, -0.085); seg(k1, k2, -0.065);
 }
 
-// Ам (node: Mouth) — ярихад scale.y нь өсөж нээгдэнэ
-// Хөрөг дээрх амны байрлал (254,234) -> толгойн (x, y); z нь нүүрний гадаргуу дээр
+// Ам (node: Mouth) — ярихад scale.y нь өсөж нээгдэнэ. Хөрөг дээрх амны байрлал (y 236), нүүрний гадаргуу дээр.
 const MOUTH_POS = (() => {
-  const x = (254 - FACE_C[0]) * FACE_K, y = FACE_C[2] - (234 - FACE_C[1]) * FACE_K;
-  let z = 0;
-  for (const { c, r } of HEAD_E) {
-    const q = 1 - ((x - c[0]) / r[0]) ** 2 - ((y - c[1]) / r[1]) ** 2;
-    if (q > 0) z = Math.max(z, c[2] + r[2] * Math.sqrt(q));
-  }
-  return [x, y, z + 0.002];
+  const y = fy(236), s = frontSurf(HEAD_E, 0, y);
+  return [0, y, s.z + 0.003];
 })();
 const mouth = newMesh();
-add(mouth, M.MOUTH, xf(sphereG(1, 16, 10), { s: [0.021, 0.014, 0.008] }));
+add(mouth, M.MOUTH, xf(sphereG(1, 16, 10), { s: [0.018, 0.012, 0.007] }));
 
 // ---------- Гар (өргөн ханцуйтай) ----------
 const SH_Y = 1.42, SH_X = 0.27, UPPER = 0.3, FORE = 0.25;
@@ -329,7 +339,7 @@ sleeveTrack(talk, 4, 5, R_SH_REST, R_EL_REST, 8);
 const nodes = [
   { name: 'LiYuan', children: [1] },                                                            // 0
   { name: 'Body', mesh: 0, rotation: qid(), children: [2, 4, 6] },                              // 1
-  { name: 'Head', mesh: 1, translation: [0, HEAD_Y, 0], rotation: qid(), children: [3] },       // 2
+  { name: 'Head', mesh: 1, translation: [0, HEAD_Y, 0], rotation: qid(), scale: [HEAD_S, HEAD_S, HEAD_S], children: [3] }, // 2
   { name: 'Mouth', mesh: 2, translation: MOUTH_POS, scale: [1, 0.15, 1] },                      // 3
   { name: 'R_Shoulder', mesh: 3, translation: [-SH_X, SH_Y, 0], rotation: R_SH_REST, children: [5] }, // 4
   { name: 'R_Elbow', mesh: 4, translation: [0, -UPPER, 0], rotation: R_EL_REST, children: [8] }, // 5
