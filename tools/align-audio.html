@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="mn">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Бичлэгийн завсар</title>
+<style>body{font:13px system-ui,sans-serif;margin:16px}textarea{width:100%;height:60vh;font:12px monospace}</style></head>
+<body>
+<!-- Хөгжүүлэлтийн хэрэгсэл: mp3-ийн дуугүй завсруудыг олж JSON болгоно (tools/align-audio.mjs-д өгнө).
+     tools/align-audio.html?a=lessons/lesson1/lesson1.mp3 -->
+<p id="st">Уншиж байна…</p>
+<textarea id="out" readonly></textarea>
+<script type="module">
+const q = new URLSearchParams(location.search);
+const url = '../' + (q.get('a') || 'lessons/lesson1/lesson1.mp3');
+const buf = await fetch(url).then((r) => r.arrayBuffer());
+const ab = await new OfflineAudioContext(1, 24000, 24000).decodeAudioData(buf);
+const d = ab.getChannelData(0), win = Math.round(ab.sampleRate * 0.02), rms = [];
+for (let i = 0; i + win <= d.length; i += win) { let s = 0; for (let j = i; j < i + win; j++) s += d[j] * d[j]; rms.push(Math.sqrt(s / win)); }
+const thr = Number(q.get('thr') || 0.01), minGap = Number(q.get('min') || 0.2), gaps = [];
+let st = -1, start = 0;
+for (let k = 0; k <= rms.length; k++) {
+  if (k < rms.length && rms[k] < thr) { if (st < 0) st = k; continue; }
+  if (st >= 0) {
+    if (st === 0) start = k * 0.02;                 // эхний чимээгүй
+    else if (k < rms.length && (k - st) * 0.02 >= minGap) gaps.push([+(st * 0.02).toFixed(2), +((k - st) * 0.02).toFixed(2)]);
+  }
+  st = -1;
+}
+const out = { duration: +ab.duration.toFixed(2), start: +start.toFixed(2), gaps };
+document.getElementById('out').value = JSON.stringify(out);
+document.getElementById('st').textContent = `${ab.duration.toFixed(1)} сек, ${gaps.length} завсар. Доорх JSON-ийг gaps.json болгон хадгална.`;
+document.title = 'done';
+</script>
+</body>
+</html>

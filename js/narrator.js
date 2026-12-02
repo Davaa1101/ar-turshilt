@@ -91,9 +91,13 @@ export class Narrator {
     return lesson;
   }
 
+  // Хичээл бүхэлдээ нэг бичлэгтэй (lesson.audio) бөгөөд segment бүр clip [эхлэх, дуусах], өгүүлбэр бүр cues-тэй эсэх
+  _hasClip(s) { return !!(this.lesson.audio && s.clip); }
+  _headOff(s) { return s.heading ? 1 : 0; }
+
   async _chooseMode() {
     const s = this.lesson.segments[this.seg];
-    if (s.audio && !this.muted) return 'audio';
+    if ((s.audio || this._hasClip(s)) && !this.muted) return 'audio';
     if (this.muted) return 'silent';
     if (!this.voice) {
       const voices = await waitVoices();
@@ -133,6 +137,7 @@ export class Narrator {
   _halt() {
     this._token++;
     clearTimeout(this._timer);
+    clearInterval(this._clipTimer);
     if ('speechSynthesis' in window) speechSynthesis.cancel();
     if (this._audio) this._audio.pause();
     this._setSpeaking(false);
@@ -157,6 +162,7 @@ export class Narrator {
     const s = this.lesson.segments[this.seg];
     this._emit();
 
+    if (this.mode === 'audio' && this._hasClip(s)) { this._playClip(token); return; }
     if (this.mode === 'audio') {
       const a = this._ensureAudio();
       a.src = s.audio;
@@ -199,6 +205,49 @@ export class Narrator {
       this._setSpeaking(false);
       this._timer = setTimeout(() => this._advance(), isHeading ? 500 : 300);
     }, dur);
+  }
+
+  // Нэг бичлэгээс тухайн segment-ийн хэсгийг тоглуулна. Дараагийн segment шууд үргэлжилдэг тул
+  // бичлэгийг зогсоолгүй цааш тоглуулж, одоогийн өгүүлбэрийг (part) cues-ээр шинэчилнэ.
+  _playClip(token) {
+    const a = this._ensureAudio();
+    const segs = this.lesson.segments;
+    const s = segs[this.seg];
+    const src = new URL(this.lesson.audio, document.baseURI).href;
+    const cue = s.cues?.[Math.max(0, this.part - this._headOff(s))];
+    const from = cue ? cue[0] : s.clip[0];
+    if (a.src !== src) a.src = src;
+    a.onended = null;
+    a.onerror = () => { if (token === this._token) { this.lesson.audio = null; this._speakCurrent(); } }; // бичлэг олдохгүй бол TTS руу
+    const seek = () => { if (Math.abs(a.currentTime - from) > 0.25 || a.paused) a.currentTime = Math.max(0, from - 0.05); };
+    if (a.readyState >= 1) seek(); else a.addEventListener('loadedmetadata', seek, { once: true }); // iOS: metadata-гүй үед seek ажиллахгүй
+    this._setSpeaking(true);
+    a.play().catch(() => { this.playing = false; this._setSpeaking(false); this._emit(); });
+    clearInterval(this._clipTimer);
+    this._clipTimer = setInterval(() => {
+      if (token !== this._token) return;
+      const t = a.currentTime, cur = segs[this.seg];
+      // Одоогийн өгүүлбэр
+      const cues = cur.cues || [];
+      let k = 0;
+      while (k + 1 < cues.length && t >= cues[k + 1][0] - 0.05) k++;
+      const part = this._headOff(cur) + k;
+      // Өгүүлбэр хоорондын завсарт ам хаагдана
+      this._setSpeaking(!cues.length || (t >= cues[k][0] - 0.05 && t <= cues[k][1] + 0.08));
+      if (part !== this.part) { this.part = part; this._emit(); }
+      if (t < cur.clip[1] + 0.05 && !a.ended) return;
+      // Segment дууслаа
+      const next = segs[this.seg + 1];
+      if (next && this._hasClip(next) && Math.abs(next.clip[0] - cur.clip[1]) < 1.5 && !a.ended) {
+        this.seg++; this.part = this._headOff(next); this._emit(); // зогсоолгүй үргэлжилнэ
+        return;
+      }
+      clearInterval(this._clipTimer);
+      a.pause();
+      this._setSpeaking(false);
+      this.part = cur.parts.length - 1;
+      this._timer = setTimeout(() => this._advance(), 350);
+    }, 50);
   }
 
   // ---------- Аудио ----------
@@ -253,7 +302,9 @@ export class Narrator {
     // Тухайн segment-ийн бүлгийн гарчиг (өмнөх heading-ийг үргэлжлүүлэн харуулна)
     let heading = null;
     for (let i = Math.min(this.seg, total - 1); i >= 0; i--) if (L.segments[i].heading) { heading = L.segments[i].heading; break; }
-    const activeSentence = this.mode === 'audio' ? -1 : this.part - (s.heading ? 1 : 0);
+    const clip = this.mode === 'audio' && this._hasClip(s); // нэг бичлэг: өгүүлбэр бүрийн хугацаа мэдэгдэнэ
+    const h = s.heading ? 1 : 0;
+    const activeSentence = clip ? Math.max(0, this.part - h) : this.mode === 'audio' ? -1 : this.part - h;
     return {
       title: L.title, subtitle: L.subtitle, heading, sentences: s.sentences, activeSentence,
       headingActive: !!s.heading && this.part === 0 && this.mode !== 'audio',
