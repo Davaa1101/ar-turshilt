@@ -88,15 +88,30 @@ export function xf(g, { s = [1, 1, 1], rx = 0, ry = 0, rz = 0, t = [0, 0, 0] } =
     const l = Math.hypot(...n) || 1;
     nrm.push(n[0] / l, n[1] / l, n[2] / l);
   }
-  return { pos, nrm, idx: g.idx };
+  return g.uv ? { pos, nrm, idx: g.idx, uv: g.uv } : { pos, nrm, idx: g.idx };
 }
 
-// ---------- Mesh = { [materialIndex]: {pos,nrm,idx} } ----------
+// Текстуртай хавтгай тор: x∈[-w/2, w/2], y∈[-h/2, h/2], z=0, +Z тийш харсан; uv: (0,0) = зургийн зүүн дээд булан
+export function gridG(w, h, nx = 16, ny = 16) {
+  const pos = [], nrm = [], uv = [], idx = [];
+  for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
+    pos.push((i / nx - 0.5) * w, (0.5 - j / ny) * h, 0); nrm.push(0, 0, 1); uv.push(i / nx, j / ny);
+  }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const a = j * (nx + 1) + i, b = a + nx + 1;
+    idx.push(a, b, a + 1, a + 1, b, b + 1);
+  }
+  return { pos, nrm, idx, uv };
+}
+
+// ---------- Mesh = { [materialIndex]: {pos,nrm,idx,uv?} } ----------
 export function newMesh() { return {}; }
 export function add(mesh, mat, g) {
   const m = (mesh[mat] ||= { pos: [], nrm: [], idx: [] });
   const base = m.pos.length / 3;
+  if (g.uv && !m.uv) m.uv = new Array(base * 2).fill(0);
   m.pos.push(...g.pos); m.nrm.push(...g.nrm);
+  if (m.uv) m.uv.push(...(g.uv || new Array((g.pos.length / 3) * 2).fill(0)));
   for (const i of g.idx) m.idx.push(i + base);
 }
 
@@ -113,7 +128,7 @@ export const qmul = (a, b) => [
 ];
 
 // ---------- GLB бичих ----------
-// materials: [{name, color:[r,g,b], rough, metal}]
+// materials: [{name, color:[r,g,b], rough, metal, texture?: PNG Buffer}] (texture-тэй бол baseColorTexture, өнгө нь үржигдэхүүн)
 // meshes:    [{name, mesh}]
 // nodes:     glTF node-ууд (mesh нь meshes-ийн индекс)
 // animations:[{name, tracks:[{node, path:'rotation'|'translation'|'scale', keys:[[t, value[]], ...]}]}]
@@ -132,7 +147,7 @@ export function writeGlb(outPath, { generator, sceneName, materials, meshes, nod
     return bufferViews.length - 1;
   };
   const accessor = (typed, type, opts = {}) => {
-    const comps = { SCALAR: 1, VEC3: 3, VEC4: 4 }[type];
+    const comps = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[type];
     const a = {
       bufferView: pushView(typed, opts.target),
       componentType: typed instanceof Float32Array ? 5126 : typed instanceof Uint32Array ? 5125 : 5123,
@@ -157,6 +172,7 @@ export function writeGlb(outPath, { generator, sceneName, materials, meshes, nod
         attributes: {
           POSITION: accessor(new Float32Array(g.pos), 'VEC3', { target: 34962, minmax: true }),
           NORMAL: accessor(new Float32Array(g.nrm), 'VEC3', { target: 34962 }),
+          ...(g.uv ? { TEXCOORD_0: accessor(new Float32Array(g.uv), 'VEC2', { target: 34962 }) } : {}),
         },
         indices: accessor(new IdxT(g.idx), 'SCALAR', { target: 34963 }),
         material: Number(mat),
@@ -176,16 +192,26 @@ export function writeGlb(outPath, { generator, sceneName, materials, meshes, nod
     return { name, samplers, channels };
   });
 
+  // Текстурууд (PNG-г bin дотор шууд хадгална)
+  const images = [], textures = [];
+  const gMaterials = materials.map((m) => {
+    const pbr = { baseColorFactor: [...m.color, 1], metallicFactor: m.metal, roughnessFactor: m.rough };
+    if (m.texture) {
+      images.push({ bufferView: pushView(new Uint8Array(m.texture)), mimeType: 'image/png' });
+      textures.push({ sampler: 0, source: images.length - 1 });
+      pbr.baseColorTexture = { index: textures.length - 1 };
+    }
+    return { name: m.name, doubleSided: true, pbrMetallicRoughness: pbr };
+  });
+
   const gltf = {
     asset: { version: '2.0', generator },
     scene: 0,
     scenes: [{ name: sceneName, nodes: [0] }],
     nodes, meshes: gMeshes,
     ...(gAnims.length ? { animations: gAnims } : {}),
-    materials: materials.map((m) => ({
-      name: m.name, doubleSided: true,
-      pbrMetallicRoughness: { baseColorFactor: [...m.color, 1], metallicFactor: m.metal, roughnessFactor: m.rough },
-    })),
+    materials: gMaterials,
+    ...(images.length ? { images, textures, samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }] } : {}),
     buffers: [{ byteLength: binLen }],
     bufferViews, accessors,
   };
