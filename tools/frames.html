@@ -36,12 +36,13 @@ renderer.setClearColor(0xeef0f3);
 const scene = new THREE.Scene();
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f9a, 2.2));
 const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(2, 4, 3); scene.add(sun);
-const gltf = await new GLTFLoader().loadAsync(`../models/${q.get('m') || 'chinggis'}.glb`);
+const gltf = await new GLTFLoader().loadAsync(`../models/${q.get('m') || 'chinggis'}.glb?v=${Date.now()}`);
 const root = gltf.scene; root.rotation.y = yaw; scene.add(root);
 const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
 const cam = new THREE.PerspectiveCamera(35, W / H, 0.01, 50);
 const zoom = Number(q.get('zoom') || 1); // zoom=4&fy=0.85 -> нүүр ойроос (fy = өндрийн хэдэн хувьд төвлөрөх)
 if (q.has('fy')) c.y = box.min.y + size.y * Number(q.get('fy'));
+if (q.has('cx')) c.x = Number(q.get('cx')); // cx=0 -> дүрийн голд (ширээ гэх мэт хажуудаа зүйлтэй үед)
 const d = size.y * 1.9 / zoom;
 const el = THREE.MathUtils.degToRad(Number(q.get('el') || 0)); // el=35 -> дээрээс харсан (ширээн дээрх AR шиг)
 cam.position.set(c.x, c.y + size.y * 0.05 / zoom + d * Math.sin(el), c.z + d * Math.cos(el)); cam.lookAt(c);

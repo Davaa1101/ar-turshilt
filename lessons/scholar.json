@@ -1,0 +1,15 @@
+{
+  "id": "scholar",
+  "title": "Эрдэмтэн",
+  "subtitle": "Хуучин гэрэл зургийн эрдэмтэн",
+  "model": "scholar",
+  "voice": {
+    "lang": "mn-MN"
+  },
+  "segments": [
+    {
+      "text": "…",
+      "audio": "media/scholar/voice.wav"
+    }
+  ]
+}

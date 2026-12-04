@@ -151,7 +151,7 @@ export const qmul = (a, b) => [
 ];
 
 // ---------- GLB бичих ----------
-// materials: [{name, color:[r,g,b], rough, metal, texture?: PNG Buffer}] (texture-тэй бол baseColorTexture, өнгө нь үржигдэхүүн)
+// materials: [{name, color:[r,g,b], rough, metal, texture?: PNG Buffer, alpha?: 'BLEND'}] (texture-тэй бол baseColorTexture, өнгө нь үржигдэхүүн)
 // meshes:    [{name, mesh}]
 // nodes:     glTF node-ууд (mesh нь meshes-ийн индекс)
 // animations:[{name, tracks:[{node, path:'rotation'|'translation'|'scale', keys:[[t, value[]], ...]}]}]
@@ -224,7 +224,9 @@ export function writeGlb(outPath, { generator, sceneName, materials, meshes, nod
       textures.push({ sampler: 0, source: images.length - 1 });
       pbr.baseColorTexture = { index: textures.length - 1 };
     }
-    return { name: m.name, doubleSided: true, pbrMetallicRoughness: pbr };
+    const out = { name: m.name, doubleSided: true, pbrMetallicRoughness: pbr };
+    if (m.alpha) out.alphaMode = m.alpha; // 'BLEND' — ирмэгээрээ уусдаг (RGBA текстур)
+    return out;
   });
 
   const gltf = {
