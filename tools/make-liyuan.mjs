@@ -84,10 +84,10 @@ function faceTex(size = 160) {
   return encodePNG({ w: size, h: size, data });
 }
 
-const M = { ROBE: 0, FACE: 1, ROUNDEL: 2, SKIN: 3, HAIR: 4, BELT: 5, JADE: 6, BOOT: 7, SH_R: 8, MOUTH: 9, WHITE: 10, LINING: 11, SH_L: 12, FOLD: 13, LACQUER: 14, GOLD: 15, CUSHION: 16, FLAME: 17 };
-const TEX = (texture) => ({ color: [1, 1, 1], rough: 0.75, metal: 0, texture });
+const M = { ROBE: 0, FACE: 1, ROUNDEL: 2, SKIN: 3, HAIR: 4, BELT: 5, JADE: 6, BOOT: 7, SH_R: 8, MOUTH: 9, WHITE: 10, LINING: 11, SH_L: 12, FOLD: 13, LACQUER: 14, GOLD: 15, CUSHION: 16, FLAME: 17, GEM_R: 18, GEM_G: 19 };
+const TEX = (texture) => ({ color: [1, 1, 1], rough: 0.5, metal: 0, texture });
 const materials = [
-  { name: 'Shar_deel', color: toLin(ROBE_RGB), rough: 0.75, metal: 0 },
+  { name: 'Shar_deel', color: toLin(ROBE_RGB), rough: 0.48, metal: 0 }, // торго — бага зэрэг гялалзана
   { name: 'Nuur', ...TEX(faceTex(128)), rough: 0.7 },
   // Хормойн том луут хээ (зургийн зүүн доод талд, бүтэн тойрог)
   { name: 'Luu_hee', ...TEX(cropTex({ cx: 217, cy: 578, rx: 72, ry: 72, size: 256, fill: ROBE_RGB, inner: 0.8 })) },
@@ -104,10 +104,12 @@ const materials = [
   { name: 'Mor_luu_zuun', ...TEX(cropTex({ cx: 356, cy: 308, rx: 38, ry: 64, size: 128, fill: ROBE_RGB, inner: 0.7 })) },
   { name: 'Deel_nugalaa', color: toLin(ROBE_RGB.map((c) => c * 0.62)), rough: 0.8, metal: 0 },
   // Хаан ширээ
-  { name: 'Ulaan_lak', color: hex('8c1d18'), rough: 0.35, metal: 0 },
+  { name: 'Baraan_lak', color: hex('2a1a12'), rough: 0.3, metal: 0 },
   { name: 'Altan', color: hex('d8a93c'), rough: 0.32, metal: 0.65 },
-  { name: 'Shar_dere', color: hex('e2b437'), rough: 0.6, metal: 0 },
+  { name: 'Ulaan_dere', color: hex('8f2424'), rough: 0.5, metal: 0 },
   { name: 'Ulaan_suvd', color: hex('c8321e'), rough: 0.4, metal: 0 },
+  { name: 'Ulaan_erdene', color: hex('b51f2a'), rough: 0.18, metal: 0.1 },
+  { name: 'Nogoon_erdene', color: hex('1d8a5c'), rough: 0.18, metal: 0.1 },
 ];
 
 // Гутал (хар, өөдөө эргэсэн хамартай, цагаан ултай)
@@ -165,7 +167,7 @@ const lap = newMesh();
 // Өвөр + өвдөг + унжсан хормой = НЭГ тасралтгүй гадаргуу (нугалаа, заадасгүй).
 // Хажуугаас харсан төв шугам (y, z): ташаанаас өвдөг хүртэл хэвтээ -> өвдөг дээр R радиустай зөөлөн нугарна -> хормой доош унжина.
 // Шугамын цэг бүрт бөөрөнхий тэгш өнцөгт (superellipse) хөндлөн огтлол: хагас өргөн a, хагас зузаан b (доошоо бага зэрэг дэлгэрнэ).
-const THIGH_Y = SEAT_TOP + 0.105, KNEE_FRONT = 0.53, BEND_R = 0.13, HEM_Y = 0.34; // хормой хөлийн дээгүүр төгсөнө (гутал доороос нь харагдана)
+const THIGH_Y = SEAT_TOP + 0.105, KNEE_FRONT = 0.53, BEND_R = 0.13, HEM_Y = 0.3; // хормой хөлийн дээгүүр төгсөнө (гутал доороос нь харагдана)
 const HEM_FLARE = { a: 0.09, b: 0.02, z: 0.035 };       // доошоо дэлгэрэлт (хагас өргөн, зузаан, урагш)
 function lapLoft(mesh, mat, grow = 0, yStop = HEM_Y) {
   const B0 = 0.105, KZ = KNEE_FRONT - BEND_R - B0; // нугалааны эхлэл (төв шугамын z)
@@ -226,56 +228,105 @@ const { zHem } = lapLoft(lap, M.ROBE);
   add(lap, M.WHITE, { pos, nrm, idx });
 }
 // Хормойн луу: өвдөгний түвшинд, урдаас дээлийн гадаргуу дээр тусгана — даавуун дээр зурсан мэт ороож наагдана
-projectDecal(lap, M.ROUNDEL, lap[M.ROBE], { w: 0.3, h: 0.3, cx: 0, cy: THIGH_Y - 0.1 });
+projectDecal(lap, M.ROUNDEL, lap[M.ROBE], { w: 0.27, h: 0.27, cx: 0.13, cy: THIGH_Y - 0.07 }); // зүүн өвдөг дээр
 // Гутал: хөлийн түшлэг дээр хормойн доор, хошуу нь хормойн өмнө гарна. Өндөр түрийтэй хар гутал хормойн дотор хүртэл үргэлжилнэ
 const STOOL_TOP = 0.212;
-boots(lap, STOOL_TOP, zHem - 0.075);
+boots(lap, STOOL_TOP, zHem - 0.1);
+// Өргөн ханцуй: гараас өвдөгний гадна талаар доош унжина (лавлагаа зураг шиг)
+for (const sx of [-1, 1]) {
+  add(lap, M.ROBE, xf(sphereG(1, 24, 16), { s: [0.055, 0.23, 0.13], rz: sx * 0.08, t: [sx * 0.31, 0.6, 0.33] }));
+  add(lap, M.LINING, xf(sphereG(1, 16, 10), { s: [0.03, 0.03, 0.1], t: [sx * 0.33, 0.38, 0.33] }));
+}
 for (const x of [-0.12, 0.12]) add(lap, M.BOOT, xf(frustumG(0.062, 0.056, STOOL_TOP + 0.06, HEM_Y + 0.16, 20), { s: [1, 1, 0.9], t: [x, 0, zHem - 0.02] }));
 
-// ---------- Хаан ширээ (龙椅): тавцан, суудал, түшлэг, гар түшлэг, хөлийн түшлэг ----------
+// ---------- Хаан ширээ (龙椅): бараан лак, сийлсэн алт, эрдэнийн чулуу, улаан торгон дэр ----------
+// Лавлагаа зураг: хар хүрэн лакан их бие алтан сийлбэртэй, ногоон/улаан эрдэнэс шигтгэсэн; түшлэгийн орой ба гар түшлэгийн
+// үзүүрт алтан луун толгой; улаан торгон дэр (суудал, түшлэг, хажуу); муруй алтан хөл; эрдэнэс шигтгэсэн хөлийн түшлэг.
 const throne = newMesh();
-const box = (mat, w, h, d, x, y, z) => add(throne, mat, xf(boxG(w, h, d), { t: [x, y, z] }));
-const cylX = (mat, r, len, x, y, z) => add(throne, mat, xf(frustumG(r, r, -len / 2, len / 2, 20), { rz: Math.PI / 2, t: [x, y, z] }));
-const cylZ = (mat, r, len, x, y, z) => add(throne, mat, xf(frustumG(r, r, -len / 2, len / 2, 20), { rx: Math.PI / 2, t: [x, y, z] }));
-const cylY = (mat, r, y0, y1, x, z) => add(throne, mat, xf(frustumG(r, r, y0, y1, 20), { t: [x, 0, z] }));
-const ball = (mat, r, x, y, z) => add(throne, mat, xf(sphereG(r, 16, 10), { t: [x, y, z] }));
-// Тавцан (2 шат) ба алтан хүрээ
-box(M.LACQUER, 1.5, 0.06, 1.3, 0, 0.03, 0.12);
-box(M.LACQUER, 1.36, 0.05, 1.16, 0, 0.085, 0.1);
-box(M.GOLD, 1.52, 0.012, 1.32, 0, 0.062, 0.12);
-// Суудлын суурь: улаан, урд талдаа алтан хүрээтэй самбар ба луут хээ
-box(M.LACQUER, 1.0, 0.4, 0.62, 0, 0.3, -0.03);
-box(M.GOLD, 0.84, 0.026, 0.01, 0, 0.45, 0.285); box(M.GOLD, 0.84, 0.026, 0.01, 0, 0.15, 0.285);
-box(M.GOLD, 0.026, 0.3, 0.01, -0.42, 0.3, 0.285); box(M.GOLD, 0.026, 0.3, 0.01, 0.42, 0.3, 0.285);
-add(throne, M.ROUNDEL, xf(gridG(0.24, 0.24, 2, 2), { t: [0.3, 0.3, 0.292] }));
-add(throne, M.ROUNDEL, xf(gridG(0.24, 0.24, 2, 2), { t: [-0.3, 0.3, 0.292] }));
-box(M.CUSHION, 0.92, 0.08, 0.58, 0, 0.54, -0.03);                                                     // шар торгон дэр
-// Түшлэг: улаан самбар, алтан хүрээ, хоёр талын алтан багана, орой дээр луун толгойтой хөндлөн мод ба сувд
-box(M.LACQUER, 0.92, 0.88, 0.07, 0, 1.02, -0.31);
-box(M.GOLD, 0.8, 0.03, 0.012, 0, 1.4, -0.27); box(M.GOLD, 0.8, 0.03, 0.012, 0, 0.66, -0.27);
-box(M.GOLD, 0.03, 0.74, 0.012, -0.4, 1.03, -0.27); box(M.GOLD, 0.03, 0.74, 0.012, 0.4, 1.03, -0.27);
-add(throne, M.ROUNDEL, xf(gridG(0.3, 0.3, 2, 2), { t: [-0.26, 1.2, -0.27] }));
-add(throne, M.ROUNDEL, xf(gridG(0.3, 0.3, 2, 2), { t: [0.26, 1.2, -0.27] }));
-for (const sx of [-1, 1]) cylY(M.GOLD, 0.04, 0.58, 1.5, sx * 0.48, -0.31);
-cylX(M.GOLD, 0.055, 1.06, 0, 1.5, -0.31);
-for (const sx of [-1, 1]) {
-  ball(M.GOLD, 0.075, sx * 0.56, 1.52, -0.28);                                                     // луун толгой
-  add(throne, M.GOLD, xf(sphereG(1, 12, 8), { s: [0.05, 0.03, 0.06], t: [sx * 0.6, 1.5, -0.2] })); // хошуу
-  add(throne, M.FLAME, xf(sphereG(0.012, 8, 6), { t: [sx * 0.6, 1.55, -0.24] }));                  // нүд
+const box = (mat, w, h, d, x, y, z, ry = 0) => add(throne, mat, xf(boxG(w, h, d), { ry, t: [x, y, z] }));
+const ball = (mat, r, x, y, z) => add(throne, mat, xf(sphereG(r, 12, 8), { t: [x, y, z] }));
+const blob = (mat, s, t, rot = {}) => add(throne, mat, xf(sphereG(1, 9, 6), { s, t, ...rot }));
+const tubeQ = (mat, a, b, r0, r1 = r0) => {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len = Math.hypot(...d), q = qFromTo([0, 1, 0], d), g = frustumG(r0, r1, 0, len, 16);
+  const pos = [], nrm = [];
+  for (let i = 0; i < g.pos.length; i += 3) {
+    const p = rotV(q, [g.pos[i], g.pos[i + 1], g.pos[i + 2]]); pos.push(p[0] + a[0], p[1] + a[1], p[2] + a[2]);
+    nrm.push(...rotV(q, [g.nrm[i], g.nrm[i + 1], g.nrm[i + 2]]));
+  }
+  add(throne, mat, { pos, nrm, idx: g.idx });
+};
+// Эрдэнийн чулуу (урагш харсан хавтгай бөмбөрцөг), ээлжилсэн ногоон/улаан эгнээ
+const gem = (mat, r, x, y, z) => blob(mat, [r, r, r * 0.55], [x, y, z + r * 0.3]);
+const gemRow = (y, z, x0, x1, n, r = 0.014) => { for (let i = 0; i < n; i++) gem(i % 2 ? M.GEM_R : M.GEM_G, r, x0 + (x1 - x0) * i / (n - 1), y, z); };
+// Алтан сийлбэр: үүл шиг хавтгай товгоруудын бөөгнөрөл, голд нь эрдэнэ
+function relief(cx, cy, z, w, h, n = 9) {
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.399, r = Math.sqrt((i + 0.5) / n);
+    blob(M.GOLD, [w * 0.22, h * 0.16, 0.012], [cx + Math.cos(a) * r * w * 0.38, cy + Math.sin(a) * r * h * 0.38, z], { rz: a });
+  }
+  gem(M.GEM_G, 0.016, cx, cy, z + 0.006);
 }
-add(throne, M.GOLD, xf(frustumG(0.11, 0.02, 1.52, 1.62, 24), { s: [1, 1, 0.5], t: [0, 0, -0.31] }));  // оройн титэм
-ball(M.GOLD, 0.05, 0, 1.66, -0.31); ball(M.FLAME, 0.03, 0, 1.66, -0.27);                           // галт сувд
-// Гар түшлэг (хоёр тал)
-for (const sx of [-1, 1]) {
-  box(M.LACQUER, 0.06, 0.26, 0.56, sx * 0.48, 0.71, -0.03);
-  cylZ(M.GOLD, 0.035, 0.6, sx * 0.48, 0.86, -0.03);
-  cylY(M.GOLD, 0.04, 0.5, 0.86, sx * 0.48, 0.25);
-  ball(M.GOLD, 0.06, sx * 0.48, 0.9, 0.26);                                                        // гар түшлэгийн луун толгой
-  add(throne, M.GOLD, xf(sphereG(1, 12, 8), { s: [0.035, 0.03, 0.05], t: [sx * 0.48, 0.89, 0.32] }));
+// Алтан луун толгой: локал координатаар +Z тийш харсан хэсгүүдийг бүтээгээд ry-ээр эргүүлж байрлуулна
+function dragonAt(x, y, z, ry, k = 1) {
+  const m = newMesh();
+  const parts = [
+    [[0.07, 0.058, 0.07], [0, 0, 0]], [[0.045, 0.036, 0.075], [0, -0.012, 0.075]], [[0.03, 0.012, 0.05], [0, -0.042, 0.06]],
+    [[0.05, 0.05, 0.03], [0, 0.03, -0.06]], [[0.04, 0.06, 0.025], [0, -0.02, -0.085]], [[0.03, 0.045, 0.02], [0, -0.06, -0.06]],
+  ];
+  for (const [s, t] of parts) add(m, M.GOLD, xf(sphereG(1, 12, 8), { s: s.map((v) => v * k), t: t.map((v) => v * k) }));
+  for (const sx of [-1, 1]) add(m, M.GOLD, xf(frustumG(0.012 * k, 0.002 * k, 0, 0.09 * k, 8), { rx: -0.9, rz: sx * 0.35, t: [sx * 0.025 * k, 0.04 * k, -0.01 * k] })); // эвэр
+  for (const sx of [-1, 1]) add(m, M.GEM_R, xf(sphereG(0.011 * k, 8, 6), { t: [sx * 0.035 * k, 0.018 * k, 0.045 * k] }));                                        // нүд
+  for (const [mat, g] of Object.entries(m)) add(throne, Number(mat), xf(g, { ry, t: [x, y, z] }));
 }
-// Хөлийн түшлэг
-box(M.LACQUER, 0.72, 0.1, 0.3, 0, 0.16, 0.5);
-box(M.GOLD, 0.74, 0.012, 0.32, 0, 0.212, 0.5);
+
+// Тавцан: бараан мод, алтан ирмэг, урд ирмэгт эрдэнэс
+box(M.LACQUER, 1.5, 0.08, 1.32, 0, 0.04, 0.12);
+for (const [w, d, x, z] of [[1.52, 0.03, 0, 0.775], [1.52, 0.03, 0, -0.535], [0.03, 1.34, -0.755, 0.12], [0.03, 1.34, 0.755, 0.12]]) box(M.GOLD, w, 0.016, d, x, 0.082, z);
+gemRow(0.045, 0.78, -0.66, 0.66, 17, 0.012);
+// Муруй алтан хөл (4) — бөмбөрцөг тавхай
+for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+  const x = sx * 0.46, z = -0.03 + sz * 0.27, foot = [x + sx * 0.05, 0.13, z + sz * 0.05], knee = [x + sx * 0.035, 0.24, z + sz * 0.035];
+  ball(M.GOLD, 0.045, ...foot);
+  tubeQ(M.GOLD, foot, knee, 0.04, 0.034); tubeQ(M.GOLD, knee, [x, 0.34, z], 0.034, 0.045);
+}
+// Суудлын хормой (бараан лак) — урд талд алтан хүрээ, сийлбэр, эрдэнэс
+box(M.LACQUER, 1.0, 0.18, 0.62, 0, 0.41, -0.03);
+box(M.GOLD, 1.02, 0.02, 0.64, 0, 0.5, -0.03); box(M.GOLD, 1.02, 0.02, 0.64, 0, 0.32, -0.03);
+for (const x of [-0.3, 0, 0.3]) relief(x, 0.41, 0.29, 0.26, 0.15, 7);
+gemRow(0.5, 0.31, -0.46, 0.46, 13, 0.011);
+// Суудлын улаан торгон дэр
+add(throne, M.CUSHION, xf(superG(0.45, 0.035, 0.3, 0.3, 0.25, 32, 12), { t: [0, SEAT_TOP - 0.035, -0.03] }));
+// Түшлэг: бараан лакан самбар, алтан хүрээ, сийлбэр, эрдэнэс, улаан дэр
+box(M.LACQUER, 0.98, 0.92, 0.08, 0, 1.04, -0.34);
+for (const [w, h, x, y] of [[0.98, 0.03, 0, 1.49], [0.98, 0.03, 0, 0.6], [0.03, 0.92, -0.475, 1.04], [0.03, 0.92, 0.475, 1.04]]) box(M.GOLD, w, h, 0.09, x, y, -0.34);
+for (const sx of [-1, 1]) { relief(sx * 0.34, 1.25, -0.295, 0.2, 0.36, 10); relief(sx * 0.34, 0.86, -0.295, 0.2, 0.3, 8); gemRow(1.06, -0.295, sx * 0.24, sx * 0.44, 4); }
+add(throne, M.CUSHION, xf(superG(0.3, 0.3, 0.045, 0.3, 0.3, 28, 18), { t: [0, 0.98, -0.28] }));
+// Орой: нуман бараан хүрээ (алтан ирмэгтэй), голд том ногоон эрдэнэ, хоёр буланд алтан луу
+add(throne, M.LACQUER, xf(superG(0.36, 0.13, 0.04, 0.8, 0.6, 32, 12), { t: [0, 1.5, -0.34] }));
+add(throne, M.GOLD, xf(superG(0.38, 0.145, 0.03, 0.8, 0.6, 32, 12), { t: [0, 1.5, -0.355] }));
+relief(-0.18, 1.55, -0.3, 0.2, 0.12, 6); relief(0.18, 1.55, -0.3, 0.2, 0.12, 6);
+blob(M.GOLD, [0.06, 0.06, 0.03], [0, 1.58, -0.305]); gem(M.GEM_G, 0.038, 0, 1.58, -0.29);
+gemRow(1.47, -0.3, -0.3, 0.3, 9, 0.011);
+for (const sx of [-1, 1]) dragonAt(sx * 0.52, 1.5, -0.3, sx * 1.1, 1.15);   // оройн луунууд (гадагш-урагш харна)
+// Гар түшлэг: бараан лакан хажуу самбар (алтан хүрээ, гадна талд сийлбэр), дотор талд улаан дэр, урд үзүүрт алтан луун толгой
+for (const sx of [-1, 1]) {
+  const x = sx * 0.5;
+  box(M.LACQUER, 0.07, 0.28, 0.58, x, 0.72, -0.04);
+  box(M.GOLD, 0.08, 0.025, 0.6, x, 0.86, -0.04); box(M.GOLD, 0.08, 0.02, 0.6, x, 0.59, -0.04);
+  for (const z of [-0.2, 0.1]) {
+    const m = newMesh();
+    for (let i = 0; i < 6; i++) { const a = i * 2.399, r = Math.sqrt((i + 0.5) / 6); add(m, M.GOLD, xf(sphereG(1, 8, 6), { s: [0.012, 0.03, 0.05], t: [0, Math.sin(a) * r * 0.08, Math.cos(a) * r * 0.1] })); }
+    for (const [mat, g] of Object.entries(m)) add(throne, Number(mat), xf(g, { t: [x + sx * 0.036, 0.72, z] }));
+    gem(M.GEM_G, 0.014, x + sx * 0.04, 0.72, z);
+  }
+  add(throne, M.CUSHION, xf(superG(0.035, 0.1, 0.25, 0.4, 0.35, 16, 12), { t: [x - sx * 0.06, 0.7, -0.06] }));
+  dragonAt(x, 0.9, 0.27, sx * 0.25, 0.95);
+}
+// Хөлийн түшлэг: бараан лак, алтан дээд тал, урд талдаа алтан хүрээ ба эрдэнэс
+box(M.LACQUER, 0.82, 0.12, 0.34, 0, 0.142, 0.52);
+box(M.GOLD, 0.84, 0.014, 0.36, 0, 0.206, 0.52);
+box(M.GOLD, 0.84, 0.014, 0.012, 0, 0.09, 0.695);
+gemRow(0.15, 0.695, -0.36, 0.36, 11, 0.012);
 
 // ---------- Толгой (node: Head, тэнхлэг нь хүзүүн дээр) ----------
 // Бүх хэмжээг хөрөг зургаас (fx, fy) авна: нүүрний өргөн, эрүү, хамар, чих, малгайн өндөр.
@@ -310,7 +361,7 @@ add(head, M.HAIR, xf(sphereG(0.088, 32, 16), { s: [1, (FRONT_TOP - BRIM_Y - 0.03
 add(head, M.HAIR, xf(sphereG(1, 24, 14), { s: [0.064, 0.054, 0.06], t: [0, BACK_TOP - 0.054, -0.035] }));
 add(head, M.HAIR, xf(sphereG(0.022, 12, 8), { t: [0, BRIM_Y + 0.045, -0.095] }));                      // арын зангидаа
 for (const sx of [-1, 1]) { // зангидаанаас гадагш-доош мөр хүртэл унжсан хоёр тууз
-  const k0 = [sx * 0.02, BRIM_Y + 0.045], k1 = [sx * 0.095, BRIM_Y - 0.02], k2 = [sx * 0.125, CHIN_Y - 0.04];
+  const k0 = [sx * 0.02, BRIM_Y + 0.045], k1 = [sx * 0.135, BRIM_Y - 0.03], k2 = [sx * 0.175, CHIN_Y - 0.02]; // гадагш дэлгэрсэн
   const seg = (a, b, z) => {
     const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
     add(head, M.HAIR, xf(boxG(0.03, len, 0.006), { rz: Math.atan2(dx, -dy), t: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, z] }));
@@ -366,34 +417,40 @@ const R_EL_REST = qmul(qconj(R_SH_REST), R_FORE_WORLD);
 
 function build(seated) {
   const BASE = seated ? 1.05 : 0; // дээд биеийн координатыг ташааны түвшнээс эхлүүлнэ
-  // Зүүн гар (+X). Зогсож буй: ханцуйтайгаа сул унжина. Суусан: гар түшлэг дээр шуугаа тавина.
-  const L_UP = [0.245, -0.16, -0.064], L_FORE = [0, -0.05, 1];
+  // Суусан: лавлагаа зураг шиг хоёр гараа алгаараа доош өвдөг дээрээ тавина (өргөн ханцуй өвдөгний хажуугаар унжина).
+  // Зогсож буй: баруун гар бүсээ барина, зүүн гар ханцуйтайгаа сул унжина.
+  const L_UP = [0.062, -0.275, 0.12], L_FORE = [-0.14, 0.02, 0.27];
+  const R_UP = [-0.062, -0.275, 0.12], R_FORE = [0.14, 0.02, 0.27];
+  const [R_SH, R_EL] = seated ? armPose(R_UP, R_FORE) : [R_SH_REST, R_EL_REST];
   const [L_SH_REST, L_EL_REST] = seated ? armPose(L_UP, L_FORE) : [qz(0.15), qx(-0.3)];
 
   // Idle: 6 сек, тайван бие ганхах, толгой бага зэрэг эргэх
   const idle = [
     { node: 1, keys: [[0, qid()], [3, qz(0.012)], [6, qid()]] },
     { node: 2, keys: [[0, qid()], [1.5, qy(0.08)], [3, qmul(qy(0.02), qx(0.03))], [4.5, qy(-0.07)], [6, qid()]] },
-    { node: 6, keys: seated
-      ? [[0, L_SH_REST], [3, armPose([0.25, -0.15, -0.03], L_FORE)[0]], [6, L_SH_REST]]
-      : [[0, L_SH_REST], [3, qmul(qz(0.17), qx(-0.05))], [6, L_SH_REST]] },
   ];
-  if (seated) idle.push({ node: 7, keys: [[0, L_EL_REST], [3, armPose([0.25, -0.15, -0.03], L_FORE)[1]], [6, L_EL_REST]] });
-  // Talk: 4 сек давталт. Зүүн гараараа дохиж, толгой дохиж, эргэнэ; бие бага зэрэг хөдөлнө.
+  if (seated) { // амьсгалахад мөр бага зэрэг өргөгдөнө
+    const lb = armPose([0.062, -0.27, 0.13], L_FORE), rb = armPose([-0.062, -0.27, 0.13], R_FORE);
+    idle.push({ node: 6, keys: [[0, L_SH_REST], [3, lb[0]], [6, L_SH_REST]] }, { node: 7, keys: [[0, L_EL_REST], [3, lb[1]], [6, L_EL_REST]] },
+              { node: 4, keys: [[0, R_SH], [3, rb[0]], [6, R_SH]] }, { node: 5, keys: [[0, R_EL], [3, rb[1]], [6, R_EL]] });
+  } else idle.push({ node: 6, keys: [[0, L_SH_REST], [3, qmul(qz(0.17), qx(-0.05))], [6, L_SH_REST]] });
+  // Talk: 4 сек давталт. Толгой дохиж, эргэнэ; бие бага зэрэг хөдөлнө; гараараа дохино.
   const talk = [
     { node: 1, keys: [[0, qid()], [1, qz(0.018)], [2, qmul(qz(0.005), qx(0.012))], [3, qz(-0.015)], [4, qid()]] },
     { node: 2, keys: [[0, qid()], [0.5, qx(0.06)], [1, qmul(qy(0.12), qx(-0.02))], [1.5, qx(0.05)],
                       [2, qy(0.02)], [2.5, qx(0.06)], [3, qmul(qy(-0.13), qx(-0.02))], [3.5, qx(0.05)], [4, qid()]] },
-    { node: 4, keys: [[0, R_SH_REST], [2, qmul(R_SH_REST, qx(-0.06))], [4, R_SH_REST]] },
   ];
-  if (seated) {
-    // Гар түшлэгээс шуугаа өргөж, алгаа дээш дэлгэн дохино
-    const poses = [[0, L_UP, L_FORE], [0.8, [0.2, -0.2, 0.08], [-0.25, 0.45, 0.86]], [1.6, [0.23, -0.18, 0.02], [0, 0.2, 0.98]],
-                   [2.4, [0.2, -0.2, 0.1], [-0.3, 0.55, 0.78]], [3.3, [0.24, -0.17, 0], [0.02, 0.1, 1]], [4, L_UP, L_FORE]];
+  const posesTrack = (shNode, elNode, poses) => {
     const ps = poses.map(([t, u, f]) => [t, ...armPose(u, f)]);
-    talk.push({ node: 6, keys: ps.map(([t, s]) => [t, s]) }, { node: 7, keys: ps.map(([t, , e]) => [t, e]) });
+    talk.push({ node: shNode, keys: ps.map(([t, s]) => [t, s]) }, { node: elNode, keys: ps.map(([t, , e]) => [t, e]) });
+  };
+  if (seated) {
+    // Баруун гараа өвдөгнөөсөө өргөж алгаа дээш дэлгэн дохино; зүүн гар өвдөг дээрээ бага зэрэг хөдөлнө
+    posesTrack(4, 5, [[0, R_UP, R_FORE], [0.8, [-0.07, -0.27, 0.15], [0.08, 0.32, 0.27]], [1.6, R_UP, [0.12, 0.08, 0.27]],
+                      [2.4, [-0.08, -0.26, 0.16], [0.04, 0.38, 0.27]], [3.3, R_UP, [0.13, 0.04, 0.27]], [4, R_UP, R_FORE]]);
+    posesTrack(6, 7, [[0, L_UP, L_FORE], [2, [0.064, -0.272, 0.125], [-0.13, 0.07, 0.27]], [4, L_UP, L_FORE]]);
   } else {
-    talk.push(
+    talk.push({ node: 4, keys: [[0, R_SH_REST], [2, qmul(R_SH_REST, qx(-0.06))], [4, R_SH_REST]] },
       { node: 6, keys: [[0, L_SH_REST], [0.8, qmul(qz(0.38), qx(-0.32))], [1.6, qmul(qz(0.24), qx(-0.22))],
                         [2.4, qmul(qz(0.45), qx(-0.28))], [3.3, qmul(qz(0.22), qx(-0.2))], [4, L_SH_REST]] },
       { node: 7, keys: [[0, L_EL_REST], [0.8, qmul(qy(0.95), qx(-1.0))], [1.6, qmul(qy(0.5), qx(-0.7))],
@@ -407,20 +464,19 @@ function build(seated) {
     const at = (tr, rest, t) => tr?.keys.find((k) => Math.abs(k[0] - t) < 1e-6)?.[1] || rest;
     tracks.push({ node: sleeveNode, keys: times.map((t) => [t, qconj(qmul(at(sh, shRest, t), at(el, elRest, t)))]) });
   };
-  sleeveTrack(idle, 6, 7, L_SH_REST, L_EL_REST, 9);
-  sleeveTrack(talk, 6, 7, L_SH_REST, L_EL_REST, 9);
-  sleeveTrack(talk, 4, 5, R_SH_REST, R_EL_REST, 8);
+  for (const tr of [idle, talk]) { sleeveTrack(tr, 6, 7, L_SH_REST, L_EL_REST, 9); sleeveTrack(tr, 4, 5, R_SH, R_EL, 8); }
+  const R_SLEEVE_T = seated ? [0, -0.2, 0] : [0, -0.13, 0];
 
   const nodes = [
     { name: 'LiYuan', children: seated ? [1, 10, 11] : [1] },                                    // 0
     { name: 'Body', mesh: 0, ...(seated ? { translation: [0, HIP_Y, BODY_Z] } : {}), rotation: qid(), children: [2, 4, 6] }, // 1
     { name: 'Head', mesh: 1, translation: [0, HEAD_Y - BASE, 0], rotation: qid(), scale: [HEAD_S, HEAD_S, HEAD_S], children: [3] }, // 2
     { name: 'Mouth', mesh: 2, translation: MOUTH_POS, scale: [1, 0.15, 1] },                     // 3
-    { name: 'R_Shoulder', mesh: 3, translation: [-SH_X, SH_Y - BASE, 0], rotation: R_SH_REST, children: [5] }, // 4
-    { name: 'R_Elbow', mesh: 4, translation: [0, -UPPER, 0], rotation: R_EL_REST, children: [8] }, // 5
+    { name: 'R_Shoulder', mesh: 3, translation: [-SH_X, SH_Y - BASE, 0], rotation: R_SH, children: [5] }, // 4
+    { name: 'R_Elbow', mesh: 4, translation: [0, -UPPER, 0], rotation: R_EL, children: [8] }, // 5
     { name: 'L_Shoulder', mesh: 5, translation: [SH_X, SH_Y - BASE, 0], rotation: L_SH_REST, children: [7] }, // 6
     { name: 'L_Elbow', mesh: 6, translation: [0, -UPPER, 0], rotation: L_EL_REST, children: [9] }, // 7
-    { name: 'R_Sleeve', mesh: 7, translation: [0, -0.13, 0], rotation: qconj(R_FORE_WORLD) },    // 8
+    { name: 'R_Sleeve', mesh: 7, translation: R_SLEEVE_T, rotation: qconj(qmul(R_SH, R_EL)) },    // 8
     { name: 'L_Sleeve', mesh: 8, translation: [0, -0.2, 0], rotation: qconj(qmul(L_SH_REST, L_EL_REST)) }, // 9
     ...(seated ? [{ name: 'Lap', mesh: 9 }, { name: 'Throne', mesh: 10 }] : []),                // 10, 11
   ];
@@ -435,10 +491,10 @@ function build(seated) {
       { name: 'Head', mesh: head },
       { name: 'Mouth', mesh: mouth },
       { name: 'R_UpperArm', mesh: upperArm(-1) },
-      { name: 'R_ForeArm', mesh: foreArm() },
+      { name: 'R_ForeArm', mesh: foreArm(seated ? 0.085 : 0.135) },
       { name: 'L_UpperArm', mesh: upperArm(1) },
-      { name: 'L_ForeArm', mesh: foreArm(seated ? 0.112 : 0.135) }, // суусан: урагш харсан ханцуй жижиг
-      { name: 'R_SleeveBag', mesh: sleeveBag([0.15, 0.12, 0.08], [0, -0.07, 0]) },
+      { name: 'L_ForeArm', mesh: foreArm(seated ? 0.085 : 0.135) }, // суусан: ханцуйн ам жижиг, өргөн ханцуй нь өвдөгний хажуугаар унжина
+      { name: 'R_SleeveBag', mesh: seated ? sleeveBag([0.09, 0.16, 0.08], [0, -0.1, -0.02]) : sleeveBag([0.15, 0.12, 0.08], [0, -0.07, 0]) },
       { name: 'L_SleeveBag', mesh: seated ? sleeveBag([0.09, 0.16, 0.08], [0, -0.1, -0.02]) : sleeveBag([0.1, 0.21, 0.085], [0, -0.13, -0.02]) },
       ...(seated ? [{ name: 'Lap', mesh: lap }, { name: 'Throne', mesh: throne }] : []),
     ],
