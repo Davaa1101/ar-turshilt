@@ -190,6 +190,7 @@ function applyLayout() {
   $('modeBtn').textContent = (resolved === 'flat' ? '⬒ Зураг хэвтээ' : '⬓ Зураг босоо') + (layout === 'auto' ? ' · авто' : '');
 }
 $('modeBtn').onclick = () => {
+  layoutLocked = true;
   layout = resolved === 'flat' ? 'upright' : 'flat';
   resolved = layout;
   applyLayout();
@@ -213,13 +214,37 @@ async function enableMotion() {
     addEventListener('devicemotion', onMotion);
   } catch { /* зөвшөөрөөгүй бол гараар сонгоно */ }
 }
+// Зураг анх олдсоны дараах эхний хэдэн кадрын дунджаар нэг удаа шийдээд түгжинэ (дараа нь үсрэхгүй).
 const normal = new THREE.Vector3();
+let layoutSamples = 0, layoutSum = 0, layoutLocked = false;
 function autoLayout(anchorMatrix) {
-  if (layout !== 'auto' || !haveMotion) return;
+  if (layout !== 'auto' || layoutLocked) return;
+  if (!haveMotion) { if (++layoutSamples > 30) layoutLocked = true; return; } // мэдрэгчгүй бол хэвтээ хэвээр
   normal.setFromMatrixColumn(anchorMatrix, 2).normalize();
-  const d = Math.abs(normal.dot(up));
-  const next = d > 0.7 ? 'flat' : d < 0.45 ? 'upright' : resolved;
+  layoutSum += Math.abs(normal.dot(up));
+  if (++layoutSamples < 12) return;
+  const next = layoutSum / layoutSamples > 0.6 ? 'flat' : 'upright';
+  layoutLocked = true;
   if (next !== resolved) { resolved = next; applyLayout(); }
+}
+
+// ---------- Байрлалыг тогтворжуулах ----------
+// MindAR-ийн байрлал кадр бүрт бага зэрэг чичирдэг. Жижиг өөрчлөлтийг (зайн 0.4%, 0.7°-аас бага) үл тоож дүрийг зураг дээр
+// хөдөлгөөнгүй байлгана; утас бодитоор хөдлөхөд шууд (1–2 кадрт) дагана.
+const STAB = { pos: 0.004, ang: 0.012, snapPos: 0.03, snapAng: 0.08 };
+const tP = new THREE.Vector3(), tQ = new THREE.Quaternion(), tS = new THREE.Vector3();
+const cP = new THREE.Vector3(), cQ = new THREE.Quaternion(), cS = new THREE.Vector3();
+let havePose = false;
+function stabilize(src, dst) {
+  src.decompose(tP, tQ, tS);
+  if (!havePose) { cP.copy(tP); cQ.copy(tQ); cS.copy(tS); havePose = true; }
+  else {
+    const dp = tP.distanceTo(cP) / Math.max(1e-6, tP.length()), da = cQ.angleTo(tQ);
+    const k = dp < STAB.pos && da < STAB.ang ? 0 : dp > STAB.snapPos || da > STAB.snapAng ? 1 : 0.5;
+    if (k) { cP.lerp(tP, k); cQ.slerp(tQ, k); cS.lerp(tS, k); }
+  }
+  dst.matrix.compose(cP, cQ, cS);
+  dst.matrixWorldNeedsUpdate = true;
 }
 
 // ---------- Хичээл ----------
@@ -266,15 +291,20 @@ async function startAR() {
   const mindar = new MindARThree({
     container: $('ar'), imageTargetSrc: MARKER.mind,
     uiLoading: 'no', uiScanning: 'no', uiError: 'no',
-    filterMinCF: 0.0001, filterBeta: 0.001, // чичиргээг багасгана
+    // Шүүлтүүр: MindAR-ийн тэнцвэртэй анхдагч утга (хэт хүчтэй шүүвэл дүр хоцорч гулсдаг). Чичиргээг stabilize() дарна.
+    missTolerance: 10, // богино хугацаанд алдахад анивчихгүй
   });
   const { renderer, scene, camera } = mindar;
   lights(scene);
   const anchor = mindar.addAnchor(0);
-  anchor.group.add(stage);
+  // Дүрийг anchor-т шууд биш, тогтворжуулсан тусдаа бүлэгт байрлуулна
+  const follow = new THREE.Group();
+  follow.matrixAutoUpdate = false; follow.visible = false;
+  follow.add(stage); scene.add(follow);
   let found = false, resumeOnFound = false, firstFound = true;
   anchor.onTargetFound = () => {
     found = true; setHint('');
+    havePose = false; // дахин олдоход шууд байрандаа (гулсахгүй)
     $('lesson').hidden = false; $('modeBtn').hidden = false;
     // Анх олдоход гарч ирээд ярьж эхэлнэ; зураг алга болоод дахин олдоход үргэлжлүүлнэ (хэрэглэгч өөрөө зогсоосон бол үгүй)
     if ((firstFound || resumeOnFound) && !userPaused && !narrator.playing) narrator.play();
@@ -282,7 +312,7 @@ async function startAR() {
     firstFound = false; resumeOnFound = false;
   };
   anchor.onTargetLost = () => {
-    found = false; setHint('Хөрөг зургийг камераар харуулна уу');
+    found = false; follow.visible = false; setHint('Хөрөг зургийг камераар харуулна уу');
     if (narrator.playing) { narrator.pause(); resumeOnFound = true; }
   };
   try {
@@ -294,10 +324,14 @@ async function startAR() {
   setHint('Хөрөг зургийг камераар харуулна уу');
   renderer.setAnimationLoop(() => {
     tick();
-    if (found) autoLayout(anchor.group.matrixWorld);
+    if (found && anchor.group.visible) {
+      stabilize(anchor.group.matrix, follow);
+      follow.visible = true;
+      autoLayout(follow.matrix);
+    }
     renderer.render(scene, camera);
   });
-  if (q.has('debug')) window.__mk = { mindar, anchor, stage, narrator, THREE };
+  if (q.has('debug')) window.__mk = { mindar, anchor, follow, stage, narrator, THREE, stabilize };
 }
 
 // ---------- Урьдчилан харах (камергүй): зургийг хавтгай болгон зурж, дээр нь дүрийг харуулна ----------
