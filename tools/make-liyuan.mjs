@@ -153,6 +153,51 @@ function frontSurf(ellipsoids, x, y, K = 0.012) {
   return best && best.n[2] > 0.25 ? best : null; // хэт хажуу тал руу харсан хэсгийг алгасна
 }
 // Нүүрний текстурыг толгойн урд гадаргуу дээр урдаас тусгана (projection).
+// Урдаас (−Z чиглэлд) тусгах наалт: торын цэг бүрээс урдаас цацраг тусгаж, target гурвалжнуудын хамгийн урд цэг дээр байрлуулна.
+// Хэвтээ гадаргуу, гүнзгий хотгорыг (хэт сунадаг) алгасна.
+function projectDecal(mesh, mat, target, { w, h, cx, cy }, n = 32, off = 0.003) {
+  const x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - h / 2, y1 = cy + h / 2;
+  const P = (k) => [target.pos[k * 3], target.pos[k * 3 + 1], target.pos[k * 3 + 2]];
+  const tris = [];
+  for (let i = 0; i < target.idx.length; i += 3) {
+    const t = [target.idx[i], target.idx[i + 1], target.idx[i + 2]], v = t.map(P);
+    if (Math.max(...v.map((p) => p[0])) < x0 || Math.min(...v.map((p) => p[0])) > x1 ||
+        Math.max(...v.map((p) => p[1])) < y0 || Math.min(...v.map((p) => p[1])) > y1) continue;
+    tris.push([t, v]);
+  }
+  const hit = (x, y) => {
+    let best = null;
+    for (const [[a, b, c], [A, B, C]] of tris) {
+      const d = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]);
+      if (Math.abs(d) < 1e-14) continue;
+      const l1 = ((B[1] - C[1]) * (x - C[0]) + (C[0] - B[0]) * (y - C[1])) / d;
+      const l2 = ((C[1] - A[1]) * (x - C[0]) + (A[0] - C[0]) * (y - C[1])) / d, l3 = 1 - l1 - l2;
+      if (l1 < -1e-9 || l2 < -1e-9 || l3 < -1e-9) continue;
+      const z = l1 * A[2] + l2 * B[2] + l3 * C[2];
+      if (best && z <= best.z) continue;
+      const nv = [0, 1, 2].map((i) => l1 * target.nrm[a * 3 + i] + l2 * target.nrm[b * 3 + i] + l3 * target.nrm[c * 3 + i]);
+      const l = Math.hypot(...nv) || 1;
+      best = { z, n: nv.map((v) => v / l) };
+    }
+    return best && best.n[2] > 0.2 ? best : null;
+  };
+  const pos = [], nrm = [], uv = [], idx = [], ok = [], zs = [];
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+    const x = x0 + w * i / n, y = y1 - h * j / n, s = hit(x, y);
+    ok.push(!!s); zs.push(s ? s.z : 0);
+    pos.push(x + (s ? s.n[0] * off : 0), y + (s ? s.n[1] * off : 0), s ? s.z + s.n[2] * off : 0);
+    nrm.push(...(s ? s.n : [0, 0, 1])); uv.push(i / n, j / n);
+  }
+  const step = Math.max(w, h) / n * 2.5; // хөрш цэгүүдийн гүний ялгаа үүнээс их бол (хотгор) гурвалжин зурахгүй
+  const good = (...k) => k.every((q) => ok[q]) && Math.max(...k.map((q) => zs[q])) - Math.min(...k.map((q) => zs[q])) < step;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const a = j * (n + 1) + i, b = a + n + 1;
+    if (good(a, b, a + 1)) idx.push(a, b, a + 1);
+    if (good(a + 1, b, b + 1)) idx.push(a + 1, b, b + 1);
+  }
+  add(mesh, mat, { pos, nrm, uv, idx });
+}
+
 function faceDecal(mesh, mat, ellipsoids, { x0, x1, y0, y1 }, n = 64, off = 0.0012) {
   const surf = (x, y) => frontSurf(ellipsoids, x, y);
   const pos = [], nrm = [], uv = [], idx = [], ok = [];
@@ -239,7 +284,8 @@ add(lap, M.ROBE, xf(frustumG(DRAPE.r0, DRAPE.r1, DRAPE.y0, DRAPE.y1), { s: [1, 1
 add(lap, M.WHITE, xf(frustumG(0.39, 0.395, 0.19, 0.21), { s: [1, 1, DRAPE.zs], t: [0, 0, 0.42] }));    // цагаан дотор хормой
 for (const sx of [-1, 1]) add(lap, M.ROBE, xf(sphereG(1, 20, 12), { s: [0.05, 0.19, 0.32], t: [sx * 0.28, SEAT_TOP - 0.05, 0.12] })); // суудлын хажуугаар унжсан хормой
 const drapeAt = (g, phi, yc, off) => xf(wrap(g, DRAPE, phi, yc, off), { t: [0, 0, 0.42] });
-add(lap, M.ROUNDEL, drapeAt(gridG(0.3, 0.3, 20, 20), 0, 0.46, 0.003));                                  // хормойн луу (урд)
+// Хормойн луу: өвдөгний түвшинд, урдаас дээлийн гадаргуу (өвдөг + унжсан хормой) дээр тусгана — даавуун дээр зурсан мэт ороож наагдана
+projectDecal(lap, M.ROUNDEL, lap[M.ROBE], { w: 0.3, h: 0.3, cx: 0, cy: THIGH_Y - 0.1 });
 for (const [a, y0, y1] of [[-0.9, 0.22, 0.66], [-0.5, 0.22, 0.6], [0.55, 0.22, 0.62], [0.95, 0.22, 0.66], [0.12, 0.22, 0.3]]) {
   add(lap, M.FOLD, drapeAt(boxG(0.006, y1 - y0, 0.003), a, (y0 + y1) / 2, 0.001));
 }
