@@ -270,17 +270,71 @@ for (let i = -5; i <= 5; i++) add(upper, M.JADE, wrap(xf(sphereG(1, 12, 8), { s:
 // Дэлхийн координат (шал = 0). Суудлын дэр 0.58 өндөрт, хөлийн түшлэг 0.1–0.2.
 const SEAT_TOP = 0.58, HIP_Y = 0.73, BODY_Z = -0.06;
 const lap = newMesh();
-// Өвөр: ташаанаас өвдөг хүртэл нэг гөлгөр, дээрээ тэгш, ирмэг нь бөөрөнхий хэлбэр (дээлээр бүрхсэн гуя) — товгор, нугалаагүй
-const THIGH_Y = SEAT_TOP + 0.1, KNEE_Z = 0.53; // KNEE_Z = өвдөгний урд ирмэг
-const LAP = { a: 0.27, b: 0.105, c: 0.36 };     // хагас өргөн, хагас өндөр, хагас урт
-add(lap, M.ROBE, xf(superG(LAP.a, LAP.b, LAP.c, 0.45, 0.35, 48, 24), { t: [0, SEAT_TOP + LAP.b, KNEE_Z - LAP.c] }));
-// Өвдөгнөөс доош гөлгөр унжсан хормой: дээд урд ирмэг нь өвдөгний урд ирмэгтэй таарна, доошоо бага зэрэг дэлгэрнэ
-const DRAPE = { r0: 0.4, r1: 0.25, y0: 0.2, y1: THIGH_Y, zs: 0.34 }, DRAPE_Z = KNEE_Z - DRAPE.r1 * DRAPE.zs - 0.004;
-add(lap, M.ROBE, xf(frustumG(DRAPE.r0, DRAPE.r1, DRAPE.y0, DRAPE.y1, 64), { s: [1, 1, DRAPE.zs], t: [0, 0, DRAPE_Z] }));
-add(lap, M.WHITE, xf(frustumG(DRAPE.r0 - 0.01, DRAPE.r0 - 0.005, 0.19, 0.21, 64), { s: [1, 1, DRAPE.zs], t: [0, 0, DRAPE_Z] })); // цагаан дотор хормой
-// Хормойн луу: өвдөгний түвшинд, урдаас дээлийн гадаргуу (өвдөг + унжсан хормой) дээр тусгана — даавуун дээр зурсан мэт ороож наагдана
+// Өвөр + өвдөг + унжсан хормой = НЭГ тасралтгүй гадаргуу (нугалаа, заадасгүй).
+// Хажуугаас харсан төв шугам (y, z): ташаанаас өвдөг хүртэл хэвтээ -> өвдөг дээр R радиустай зөөлөн нугарна -> хормой доош унжина.
+// Шугамын цэг бүрт бөөрөнхий тэгш өнцөгт (superellipse) хөндлөн огтлол: хагас өргөн a, хагас зузаан b (доошоо бага зэрэг дэлгэрнэ).
+const THIGH_Y = SEAT_TOP + 0.105, KNEE_FRONT = 0.53, BEND_R = 0.13, HEM_Y = 0.2;
+function lapLoft(mesh, mat, grow = 0, yStop = HEM_Y) {
+  const B0 = 0.105, KZ = KNEE_FRONT - BEND_R - B0; // нугалааны эхлэл (төв шугамын z)
+  const path = [];                                 // [y, z, ty, tz, t(хормойн хувь)]
+  const lapN = 10, arcN = 18, dropN = 18;
+  for (let i = 0; i <= lapN; i++) path.push([THIGH_Y, -0.17 + (KZ + 0.17) * i / lapN, 0, 1, 0]);
+  for (let i = 1; i <= arcN; i++) {
+    const al = (Math.PI / 2) * i / arcN;
+    path.push([THIGH_Y - BEND_R + BEND_R * Math.cos(al), KZ + BEND_R * Math.sin(al), -Math.sin(al), Math.cos(al), 0]);
+  }
+  const yTop = THIGH_Y - BEND_R, zTop = KZ + BEND_R;
+  for (let i = 1; i <= dropN; i++) {
+    const t = i / dropN, y = yTop + (yStop - yTop) * t, f = (yTop - y) / (yTop - HEM_Y);
+    path.push([y, zTop + 0.05 * f, -1, 0.05 / (yTop - HEM_Y), f]);
+  }
+  const W = 56, e = 0.4, sp = (v, k) => Math.sign(v) * Math.abs(v) ** k;
+  const rows = path.map(([y, z, ty, tz, f]) => {
+    const l = Math.hypot(ty, tz); ty /= l; tz /= l;
+    const ny = tz, nz = -ty;                           // гадагш чиглэл (өвөр дээр: дээш, хормой дээр: урагш)
+    const a = 0.27 + 0.13 * f + grow, b = B0 + 0.025 * f + grow;
+    const ring = [];
+    for (let k = 0; k <= W; k++) {
+      const ph = (k / W) * Math.PI * 2, u = sp(Math.cos(ph), e), v = sp(Math.sin(ph), e);
+      ring.push([a * u, y + ny * b * v, z + nz * b * v, [y, z]]);
+    }
+    return ring;
+  });
+  const pos = [], nrm = [], idx = [], R = rows.length, C = W + 1;
+  for (let r = 0; r < R; r++) for (let k = 0; k < C; k++) {
+    const p = rows[r][k];
+    const pr = rows[Math.min(R - 1, r + 1)][k], pl = rows[Math.max(0, r - 1)][k];
+    const kn = rows[r][(k + 1) % W], kp = rows[r][(k - 1 + W) % W];
+    const ds = [0, 1, 2].map((i) => pr[i] - pl[i]), dk = [0, 1, 2].map((i) => kn[i] - kp[i]);
+    let n = [ds[1] * dk[2] - ds[2] * dk[1], ds[2] * dk[0] - ds[0] * dk[2], ds[0] * dk[1] - ds[1] * dk[0]];
+    const out = [p[0], p[1] - p[3][0], p[2] - p[3][1]];          // төв шугамаас гадагш
+    if (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0) n = n.map((c) => -c);
+    const l = Math.hypot(...n) || 1;
+    pos.push(p[0], p[1], p[2]); nrm.push(n[0] / l, n[1] / l, n[2] / l);
+  }
+  for (let r = 0; r < R - 1; r++) for (let k = 0; k < W; k++) {
+    const a = r * C + k, b = a + C;
+    idx.push(a, b, a + 1, a + 1, b, b + 1);
+  }
+  add(mesh, mat, { pos, nrm, idx });
+  return { zHem: path[path.length - 1][1] };
+}
+const { zHem } = lapLoft(lap, M.ROBE);
+// Доод захын цагаан дотор хормой: хормойн доод огтлолтой ижил хэлбэртэй нарийн цагираг
+{
+  const W = 56, e = 0.4, sp = (v, k) => Math.sign(v) * Math.abs(v) ** k, a = 0.4 + 0.004, b = 0.13 + 0.004;
+  const pos = [], nrm = [], idx = [];
+  for (let k = 0; k <= W; k++) {
+    const ph = (k / W) * Math.PI * 2, u = sp(Math.cos(ph), e), v = sp(Math.sin(ph), e);
+    const n = [sp(Math.cos(ph), 2 - e) / a, 0, sp(Math.sin(ph), 2 - e) / b], l = Math.hypot(...n) || 1;
+    for (const y of [HEM_Y - 0.008, HEM_Y + 0.01]) { pos.push(a * u, y, zHem + b * v); nrm.push(n[0] / l, 0, n[2] / l); }
+  }
+  for (let k = 0; k < W; k++) { const p = k * 2; idx.push(p, p + 1, p + 2, p + 2, p + 1, p + 3); }
+  add(lap, M.WHITE, { pos, nrm, idx });
+}
+// Хормойн луу: өвдөгний түвшинд, урдаас дээлийн гадаргуу дээр тусгана — даавуун дээр зурсан мэт ороож наагдана
 projectDecal(lap, M.ROUNDEL, lap[M.ROBE], { w: 0.3, h: 0.3, cx: 0, cy: THIGH_Y - 0.1 });
-boots(lap, 0.2, DRAPE_Z + 0.02);
+boots(lap, HEM_Y, zHem - 0.04);
 
 // ---------- Хаан ширээ (龙椅): тавцан, суудал, түшлэг, гар түшлэг, хөлийн түшлэг ----------
 const throne = newMesh();
