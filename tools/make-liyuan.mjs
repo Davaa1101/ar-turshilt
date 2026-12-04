@@ -11,7 +11,7 @@
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { frustumG, diskG, sphereG, boxG, gridG, xf, newMesh, add, qx, qy, qz, qid, qmul, writeGlb } from './gltf-kit.mjs';
+import { frustumG, diskG, sphereG, superG, boxG, gridG, xf, newMesh, add, qx, qy, qz, qid, qmul, writeGlb } from './gltf-kit.mjs';
 import { decodePNG, encodePNG, sample } from './png.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -270,26 +270,17 @@ for (let i = -5; i <= 5; i++) add(upper, M.JADE, wrap(xf(sphereG(1, 12, 8), { s:
 // Дэлхийн координат (шал = 0). Суудлын дэр 0.58 өндөрт, хөлийн түшлэг 0.1–0.2.
 const SEAT_TOP = 0.58, HIP_Y = 0.73, BODY_Z = -0.06;
 const lap = newMesh();
-// Гуя: ташаанаас өвдөг хүртэл урагш сунасан хавтгай цилиндр (хөндлөн огтлол: өргөн 0.26, өндөр 0.11)
-const THIGH_Y = SEAT_TOP + 0.1, KNEE_Z = 0.42;
-for (const sx of [-1, 1]) {
-  add(lap, M.ROBE, xf(frustumG(0.125, 0.135, 0, KNEE_Z + 0.16, 28), { s: [1, 1, 0.85], rx: Math.PI / 2, t: [sx * 0.135, THIGH_Y, -0.16] })); // гуя
-  add(lap, M.ROBE, xf(sphereG(1, 24, 14), { s: [0.14, 0.12, 0.13], t: [sx * 0.135, THIGH_Y, KNEE_Z] }));  // өвдөг
-}
-// Хоёр гуяны хооронд дээл бага зэрэг хонхойж унжина
-add(lap, M.ROBE, xf(frustumG(0.12, 0.12, 0, KNEE_Z + 0.1, 20), { s: [1, 1, 0.5], rx: Math.PI / 2, t: [0, THIGH_Y + 0.02, -0.12] }));
-// Өвдөгнөөс доош унжсан хормой: дээд ирмэг нь өвдөгний дотор нуугдана, доошоо дэлгэрнэ
-const DRAPE = { r0: 0.42, r1: 0.22, y0: 0.2, y1: THIGH_Y, zs: 0.36 };
-add(lap, M.ROBE, xf(frustumG(DRAPE.r0, DRAPE.r1, DRAPE.y0, DRAPE.y1), { s: [1, 1, DRAPE.zs], t: [0, 0, 0.42] }));
-add(lap, M.WHITE, xf(frustumG(0.39, 0.395, 0.19, 0.21), { s: [1, 1, DRAPE.zs], t: [0, 0, 0.42] }));    // цагаан дотор хормой
-for (const sx of [-1, 1]) add(lap, M.ROBE, xf(sphereG(1, 20, 12), { s: [0.05, 0.19, 0.32], t: [sx * 0.28, SEAT_TOP - 0.05, 0.12] })); // суудлын хажуугаар унжсан хормой
-const drapeAt = (g, phi, yc, off) => xf(wrap(g, DRAPE, phi, yc, off), { t: [0, 0, 0.42] });
+// Өвөр: ташаанаас өвдөг хүртэл нэг гөлгөр, дээрээ тэгш, ирмэг нь бөөрөнхий хэлбэр (дээлээр бүрхсэн гуя) — товгор, нугалаагүй
+const THIGH_Y = SEAT_TOP + 0.1, KNEE_Z = 0.53; // KNEE_Z = өвдөгний урд ирмэг
+const LAP = { a: 0.27, b: 0.105, c: 0.36 };     // хагас өргөн, хагас өндөр, хагас урт
+add(lap, M.ROBE, xf(superG(LAP.a, LAP.b, LAP.c, 0.45, 0.35, 48, 24), { t: [0, SEAT_TOP + LAP.b, KNEE_Z - LAP.c] }));
+// Өвдөгнөөс доош гөлгөр унжсан хормой: дээд урд ирмэг нь өвдөгний урд ирмэгтэй таарна, доошоо бага зэрэг дэлгэрнэ
+const DRAPE = { r0: 0.4, r1: 0.25, y0: 0.2, y1: THIGH_Y, zs: 0.34 }, DRAPE_Z = KNEE_Z - DRAPE.r1 * DRAPE.zs - 0.004;
+add(lap, M.ROBE, xf(frustumG(DRAPE.r0, DRAPE.r1, DRAPE.y0, DRAPE.y1, 64), { s: [1, 1, DRAPE.zs], t: [0, 0, DRAPE_Z] }));
+add(lap, M.WHITE, xf(frustumG(DRAPE.r0 - 0.01, DRAPE.r0 - 0.005, 0.19, 0.21, 64), { s: [1, 1, DRAPE.zs], t: [0, 0, DRAPE_Z] })); // цагаан дотор хормой
 // Хормойн луу: өвдөгний түвшинд, урдаас дээлийн гадаргуу (өвдөг + унжсан хормой) дээр тусгана — даавуун дээр зурсан мэт ороож наагдана
 projectDecal(lap, M.ROUNDEL, lap[M.ROBE], { w: 0.3, h: 0.3, cx: 0, cy: THIGH_Y - 0.1 });
-for (const [a, y0, y1] of [[-0.9, 0.22, 0.66], [-0.5, 0.22, 0.6], [0.55, 0.22, 0.62], [0.95, 0.22, 0.66], [0.12, 0.22, 0.3]]) {
-  add(lap, M.FOLD, drapeAt(boxG(0.006, y1 - y0, 0.003), a, (y0 + y1) / 2, 0.001));
-}
-boots(lap, 0.2, 0.42);
+boots(lap, 0.2, DRAPE_Z + 0.02);
 
 // ---------- Хаан ширээ (龙椅): тавцан, суудал, түшлэг, гар түшлэг, хөлийн түшлэг ----------
 const throne = newMesh();

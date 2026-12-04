@@ -52,6 +52,29 @@ export function sphereG(r, W = 32, H = 20) {
   return { pos, nrm, idx };
 }
 
+// Superellipsoid: e1 (босоо), e2 (хэвтээ) < 1 бол ирмэг нь бөөрөнхий хайрцаг шиг, 1 бол бөмбөрцөг. a, b, c — x, y, z хагас хэмжээ.
+export function superG(a, b, c, e1, e2, W = 32, H = 20) {
+  const sp = (v, e) => Math.sign(v) * Math.abs(v) ** e;
+  const pos = [], nrm = [], idx = [];
+  for (let iy = 0; iy <= H; iy++) {
+    const th = Math.PI / 2 - (iy / H) * Math.PI; // +π/2 (дээд) -> −π/2 (доод)
+    for (let ix = 0; ix <= W; ix++) {
+      const ph = (ix / W) * Math.PI * 2;
+      const ct = Math.cos(th), st = Math.sin(th), cp = Math.cos(ph), s = Math.sin(ph);
+      pos.push(a * sp(ct, e1) * sp(cp, e2), b * sp(st, e1), c * sp(ct, e1) * sp(s, e2));
+      const n = [sp(ct, 2 - e1) * sp(cp, 2 - e2) / a, sp(st, 2 - e1) / b, sp(ct, 2 - e1) * sp(s, 2 - e2) / c];
+      const l = Math.hypot(...n) || 1;
+      nrm.push(n[0] / l, n[1] / l, n[2] / l);
+    }
+  }
+  for (let iy = 0; iy < H; iy++)
+    for (let ix = 0; ix < W; ix++) {
+      const p = iy * (W + 1) + ix, q = p + W + 1;
+      idx.push(q, p, q + 1, q + 1, p, p + 1);
+    }
+  return { pos, nrm, idx };
+}
+
 export function boxG(w, h, d) {
   const hx = w / 2, hy = h / 2, hz = d / 2;
   const pos = [], nrm = [], idx = [];
