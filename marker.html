@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Зураг таних AR: Ли Юань</title>
+<meta name="description" content="Ли Юанийн хөрөг зургийг утасны камераар харахад хаан ширээн дээр суусан 3D дүр гарч ирж ярина">
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff;
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overscroll-behavior: none; }
+  #ar { position: fixed; inset: 0; }
+  #ar video { object-fit: cover; }
+  #pv { position: fixed; inset: 0; width: 100%; height: 100%; display: none; background: radial-gradient(ellipse at 50% 30%, #3a3f4a 0%, #15171c 70%); }
+  body.preview #pv { display: block; }
+
+  .ui { position: fixed; left: 0; right: 0; z-index: 5; pointer-events: none;
+    padding: 0 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .ui > * { pointer-events: auto; }
+  #top { top: calc(env(safe-area-inset-top) + 12px); }
+  #bottom { bottom: calc(env(safe-area-inset-bottom) + 18px); }
+  .chip { background: rgba(0,0,0,.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border-radius: 999px; padding: 8px 14px; font-size: .92rem; text-align: center; max-width: 100%; }
+  .chip[hidden] { display: none; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  button.btn { border: 0; border-radius: 999px; padding: 12px 20px; font: 600 1rem system-ui, sans-serif;
+    color: #fff; background: #ef6b2c; box-shadow: 0 4px 16px rgba(0,0,0,.35); cursor: pointer; }
+  button.btn.ghost { background: rgba(0,0,0,.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); padding: 9px 14px; font-size: .9rem; }
+  a { color: #ef6b2c; }
+
+  /* Эхлэх дэлгэц */
+  #start { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+    padding: 24px 16px; background: #15171c; overflow-y: auto; }
+  #start[hidden] { display: none; }
+  #start .card { max-width: 440px; width: 100%; text-align: center; }
+  #start h1 { font-size: 1.3rem; margin: 0 0 6px; }
+  #start p { color: #c9c3b8; margin: 0 0 14px; }
+  #start .mk { height: 34vh; max-height: 300px; border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.5); margin-bottom: 14px; }
+  #start .sizes { display: flex; gap: 10px; justify-content: center; margin: 4px 0 16px; font-size: .9rem; color: #c9c3b8; }
+  #start .sizes label { display: flex; align-items: center; gap: 6px; }
+  #start .sizes input { width: 64px; padding: 6px 8px; border-radius: 8px; border: 1px solid #3a3f4a; background: #23262d; color: #fff; font: inherit; }
+  #start .small { font-size: .85rem; color: #9b968e; margin-top: 14px; }
+  /* Компьютер: зургийг том харуулж утсаар уншуулна */
+  #desk { position: fixed; inset: 0; z-index: 11; display: flex; gap: 32px; align-items: center; justify-content: center;
+    padding: 24px; background: #15171c; }
+  #desk[hidden] { display: none; }
+  #desk img.mk { height: calc(100vh - 48px); max-width: 55vw; object-fit: contain; }
+  #desk .side { max-width: 320px; text-align: center; }
+  #desk .qr { background: #fff; display: inline-block; padding: 8px; border-radius: 8px; line-height: 0; margin: 12px 0; }
+  #desk .qr svg { width: 170px; height: 170px; }
+  #desk p { color: #c9c3b8; }
+
+  /* Хичээлийн хадмал */
+  #lesson { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 8px; }
+  #lesson[hidden] { display: none; }
+  #cap { background: rgba(0,0,0,.62); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border-radius: 16px; padding: 10px 14px; max-height: 20vh; overflow-y: auto; font-size: 1.02rem; line-height: 1.5; }
+  #cap .lh { font-weight: 700; color: #ffcf7a; margin-bottom: 4px; font-size: .92rem; }
+  #cap .s.on { background: rgba(239,107,44,.55); color: #fff; border-radius: 4px; }
+  #ctrl { display: flex; align-items: center; justify-content: center; gap: 8px; }
+  #ctrl button { border: 0; width: 44px; height: 44px; border-radius: 50%; font-size: 1.1rem; color: #fff; cursor: pointer;
+    background: rgba(0,0,0,.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #ctrl #lPlay { width: auto; padding: 0 18px; border-radius: 999px; background: #ef6b2c; font: 600 .98rem system-ui, sans-serif; }
+  #ctrl .meta { font-size: .8rem; color: rgba(255,255,255,.85); background: rgba(0,0,0,.5); border-radius: 999px; padding: 4px 10px; }
+</style>
+</head>
+<body>
+<div id="ar"></div>
+<canvas id="pv"></canvas>
+
+<div id="top" class="ui">
+  <div id="hint" class="chip" hidden></div>
+</div>
+<div id="bottom" class="ui">
+  <div id="lesson" hidden>
+    <div id="cap" aria-live="polite"></div>
+    <div id="ctrl">
+      <button id="lPrev" aria-label="Өмнөх">⏮</button>
+      <button id="lPlay">▶ Ярих</button>
+      <button id="lNext" aria-label="Дараах">⏭</button>
+      <button id="lMute" aria-label="Дуу">🔊</button>
+      <span class="meta" id="lMeta"></span>
+    </div>
+  </div>
+  <div class="row">
+    <button id="modeBtn" class="btn ghost" hidden></button>
+    <a id="backLink" class="btn ghost" href="./?m=liyuan" style="text-decoration:none;color:#fff;display:none">Шалан дээр AR</a>
+  </div>
+</div>
+
+<!-- Утас: эхлэх дэлгэц (камер, дууг хэрэглэгч дарснаар нээнэ) -->
+<div id="start">
+  <div class="card">
+    <h1>Зураг таних AR: Ли Юань</h1>
+    <p>Энэ хөрөг зургийг (хэвлэсэн, эсвэл компьютерийн дэлгэц дээр) камераар харуулахад Ли Юань хаан ширээн дээрээ суусан байдлаар гарч ирээд ярина.</p>
+    <img class="mk" src="markers/liyuan.png" alt="Ли Юанийн хөрөг (marker)">
+    <div class="sizes">
+      <label>Зургийн өргөн <input id="inW" type="number" min="3" max="200" step="0.5"> см</label>
+      <label>Дүр <input id="inH" type="number" min="3" max="200" step="1"> см</label>
+    </div>
+    <button id="startBtn" class="btn">📷 Камер нээх</button>
+    <div class="small">A4 цаасан дээр хэвлэвэл зургийн өргөн ≈ 15 см. Дэлгэц дээр харуулж байгаа бол дэлгэц дээрх зургийн өргөнийг оруулна.<br>
+      <a href="markers/liyuan.png" target="_blank" rel="noopener">Зургийг нээх / хэвлэх</a></div>
+  </div>
+</div>
+
+<!-- Компьютер: зургийг том харуулж, утсаар QR уншуулна -->
+<div id="desk" hidden>
+  <img class="mk" src="markers/liyuan.png" alt="Ли Юанийн хөрөг (marker)">
+  <div class="side">
+    <h2 style="margin:0">Утсаараа уншуулна уу</h2>
+    <div class="qr" id="qr"></div>
+    <p>QR-ийг утасны камераар уншуулж хуудсыг нээгээд, «Камер нээх»-ийг дарж энэ зургийг камераар харуулна. Дэлгэц дээрх зургийн өргөнийг (см) хэмжээд оруулбал дүр яг 20 см болно.</p>
+    <div class="row">
+      <button id="deskCam" class="btn ghost">Энэ компьютерийн камераар</button>
+      <button id="deskPv" class="btn ghost">3D урьдчилан харах</button>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Narrator } from './js/narrator.js';
+
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const hint = $('hint');
+const setHint = (t) => { hint.textContent = t || ''; hint.hidden = !t; };
+
+// ---------- Хэмжээ ----------
+// MindAR-д marker зургийн өргөн = 1 нэгж. Хэвлэсэн зургийн бодит өргөн (W см) мэдэгдвэл дүрийг яг H см болгож болно.
+const MARKER = { mind: 'markers/liyuan.mind', img: 'markers/liyuan.png', aspect: 962 / 518 }; // өндөр / өргөн
+const store = (k, v) => { try { v === undefined ? (v = localStorage.getItem(k)) : localStorage.setItem(k, v); } catch {} return v; };
+let W_CM = Number(q.get('w') || store('mk.w') || 15);   // зургийн өргөн (A4 хэвлэлт ≈ 15 см)
+let H_CM = Number(q.get('h') || store('mk.h') || 20);   // дүрийн өндөр
+$('inW').value = W_CM; $('inH').value = H_CM;
+
+// ---------- Загвар ----------
+const MODEL_URL = 'models/liyuan.glb';
+let gltf = null, modelH = 1, modelD = 1;
+const stage = new THREE.Group();        // anchor доторх байрлал (хэвтээ/босоо), хэмжээ
+const pop = new THREE.Group();          // гарч ирэх хөдөлгөөн
+stage.add(pop);
+let mixer = null, idle = null, talk = null, mouth = null, mouthBase = 1, mouthOpen = 0, talking = false;
+async function loadModel() {
+  gltf = await new GLTFLoader().loadAsync(MODEL_URL);
+  const obj = gltf.scene;
+  const box = new THREE.Box3().setFromObject(obj), size = box.getSize(new THREE.Vector3());
+  modelH = size.y; modelD = size.z;
+  obj.position.z = -(box.min.z + box.max.z) / 2; // гүнээр голлуулна
+  pop.add(obj);
+  mixer = new THREE.AnimationMixer(obj);
+  const clip = (n) => gltf.animations.find((a) => a.name === n);
+  if (clip('Idle')) { idle = mixer.clipAction(clip('Idle')); idle.play(); }
+  if (clip('Talk')) talk = mixer.clipAction(clip('Talk'));
+  mouth = obj.getObjectByName('Mouth'); mouthBase = mouth ? mouth.scale.y : 1;
+  applyLayout();
+}
+function setTalking(on) {
+  if (!talk || on === talking) return;
+  talking = on;
+  if (on) { talk.reset().setEffectiveWeight(1).fadeIn(0.35).play(); idle?.fadeOut(0.35); }
+  else { talk.fadeOut(0.5); idle?.reset().setEffectiveWeight(1).fadeIn(0.5).play(); }
+}
+
+// Байрлал: 'flat' — зураг ширээн дээр хэвтэж байна (дүр зураг дээр суугаад, зургийн доод ирмэг рүү харна)
+//          'upright' — зураг хананд/дэлгэц дээр босоо (дүр зургийн доод ирмэг дээр, зургаас урагш гарч ирнэ)
+let layout = q.get('layout') || 'auto', resolved = 'flat';
+function applyLayout() {
+  const s = (H_CM / W_CM) / modelH; // marker-ийн нэгжээр
+  stage.scale.setScalar(s);
+  if (resolved === 'flat') {
+    // Хаан ширээний тавцангийн урд ирмэг зургийн доод ирмэгтэй таарна — зургийн дээд хэсэг (нүүр) ард нь харагдана
+    stage.rotation.set(Math.PI / 2, 0, 0);
+    stage.position.set(0, -MARKER.aspect / 2 + (modelD / 2) * s, 0);
+  } else {
+    stage.rotation.set(0, 0, 0);
+    stage.position.set(0, -MARKER.aspect / 2, (modelD / 2) * s);
+  }
+  $('modeBtn').textContent = (resolved === 'flat' ? '⬒ Зураг хэвтээ' : '⬓ Зураг босоо') + (layout === 'auto' ? ' · авто' : '');
+}
+$('modeBtn').onclick = () => {
+  layout = resolved === 'flat' ? 'upright' : 'flat';
+  resolved = layout;
+  applyLayout();
+};
+
+// Утасны хазайлтаар (таталцлын чиглэл) зураг хэвтээ эсвэл босоо эсэхийг таана
+const up = new THREE.Vector3(0, 1, 0); let haveMotion = false;
+function onMotion(e) {
+  const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
+  const a = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * Math.PI / 180;
+  const c = Math.cos(a), sn = Math.sin(a);
+  // төхөөрөмжийн тэнхлэг -> дэлгэцийн (камерын) тэнхлэг. Тэмдэг хамаагүй (зөвхөн |cos| ашиглана)
+  up.set(g.x * c - g.y * sn, g.x * sn + g.y * c, g.z).normalize();
+  haveMotion = true;
+}
+async function enableMotion() {
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) {
+      if (await DeviceMotionEvent.requestPermission() !== 'granted') return;
+    }
+    addEventListener('devicemotion', onMotion);
+  } catch { /* зөвшөөрөөгүй бол гараар сонгоно */ }
+}
+const normal = new THREE.Vector3();
+function autoLayout(anchorMatrix) {
+  if (layout !== 'auto' || !haveMotion) return;
+  normal.setFromMatrixColumn(anchorMatrix, 2).normalize();
+  const d = Math.abs(normal.dot(up));
+  const next = d > 0.7 ? 'flat' : d < 0.45 ? 'upright' : resolved;
+  if (next !== resolved) { resolved = next; applyLayout(); }
+}
+
+// ---------- Хичээл ----------
+const narrator = new Narrator({ onChange: renderLesson });
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+function renderLesson(st) {
+  if (!st) return;
+  $('cap').innerHTML = (st.heading ? `<div class="lh">${esc(st.heading)}</div>` : '') +
+    `<span class="s ${st.playing ? 'on' : ''}">${esc(st.sentences[Math.max(0, st.activeSentence)] || '')}</span>`;
+  $('lPlay').textContent = st.playing ? '⏸ Түр зогсоох' : st.ended ? '↻ Дахин' : st.index > 1 ? '▶ Үргэлжлүүлэх' : '▶ Ярих';
+  $('lMute').textContent = st.muted ? '🔇' : '🔊';
+  $('lMeta').textContent = `${st.index}/${st.total}`;
+  setTalking(st.playing);
+}
+let userPaused = false;
+$('lPlay').onclick = () => { userPaused = narrator.playing; narrator.toggle(); };
+$('lPrev').onclick = () => narrator.prev();
+$('lNext').onclick = () => narrator.next();
+$('lMute').onclick = () => narrator.setMuted(!narrator.muted);
+const lessonReady = narrator.load('lessons/lesson1.json').catch(() => null);
+
+// ---------- Хүрээ бүрийн шинэчлэл ----------
+const clock = new THREE.Clock();
+let popT = 1;
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  mixer?.update(dt);
+  if (mouth) {
+    mouthOpen += (narrator.level(clock.elapsedTime) - mouthOpen) * Math.min(1, dt * 18);
+    mouth.scale.y = mouthBase + mouthOpen * 1.05;
+  }
+  if (popT < 1) { popT = Math.min(1, popT + dt / 0.45); const e = 1 - (1 - popT) ** 3; pop.scale.setScalar(Math.max(0.001, e)); }
+}
+function lights(scene) {
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f9a, 2.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(1, 3, 2); scene.add(sun);
+}
+
+// ---------- AR (MindAR) ----------
+async function startAR() {
+  $('start').hidden = true; $('desk').hidden = true;
+  setHint('Камер нээж байна…');
+  const { MindARThree } = await import('mindar-image-three');
+  const mindar = new MindARThree({
+    container: $('ar'), imageTargetSrc: MARKER.mind,
+    uiLoading: 'no', uiScanning: 'no', uiError: 'no',
+    filterMinCF: 0.0001, filterBeta: 0.001, // чичиргээг багасгана
+  });
+  const { renderer, scene, camera } = mindar;
+  lights(scene);
+  const anchor = mindar.addAnchor(0);
+  anchor.group.add(stage);
+  let found = false, resumeOnFound = false, firstFound = true;
+  anchor.onTargetFound = () => {
+    found = true; setHint('');
+    $('lesson').hidden = false; $('modeBtn').hidden = false;
+    // Анх олдоход гарч ирээд ярьж эхэлнэ; зураг алга болоод дахин олдоход үргэлжлүүлнэ (хэрэглэгч өөрөө зогсоосон бол үгүй)
+    if ((firstFound || resumeOnFound) && !userPaused && !narrator.playing) narrator.play();
+    if (firstFound) popT = 0;
+    firstFound = false; resumeOnFound = false;
+  };
+  anchor.onTargetLost = () => {
+    found = false; setHint('Хөрөг зургийг камераар харуулна уу');
+    if (narrator.playing) { narrator.pause(); resumeOnFound = true; }
+  };
+  try {
+    await mindar.start();
+  } catch (e) {
+    setHint('Камер нээгдсэнгүй. Хөтчийн тохиргоонд камерын зөвшөөрөл өгөөд дахин оролдоно уу.');
+    return;
+  }
+  setHint('Хөрөг зургийг камераар харуулна уу');
+  renderer.setAnimationLoop(() => {
+    tick();
+    if (found) autoLayout(anchor.group.matrixWorld);
+    renderer.render(scene, camera);
+  });
+  if (q.has('debug')) window.__mk = { mindar, anchor, stage, narrator, THREE };
+}
+
+// ---------- Урьдчилан харах (камергүй): зургийг хавтгай болгон зурж, дээр нь дүрийг харуулна ----------
+async function startPreview() {
+  document.body.classList.add('preview');
+  $('start').hidden = true; $('desk').hidden = true;
+  const canvas = $('pv');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const scene = new THREE.Scene(); lights(scene);
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
+  const anchor = new THREE.Group(); scene.add(anchor);
+  const tex = await new THREE.TextureLoader().loadAsync(MARKER.img); tex.colorSpace = THREE.SRGBColorSpace;
+  anchor.add(new THREE.Mesh(new THREE.PlaneGeometry(1, MARKER.aspect), new THREE.MeshBasicMaterial({ map: tex })));
+  anchor.add(stage);
+  // Зураг ширээн дээр хэвтэж байгаа мэт (flat) эсвэл босоо (upright)
+  const place = () => {
+    if (resolved === 'flat') { anchor.rotation.set(-Math.PI / 2, 0, 0); camera.position.set(0.6, 2.4, 3.2); camera.lookAt(0, 0.35, 0); }
+    else { anchor.rotation.set(0, 0, 0); camera.position.set(1.4, 0.3, 4.2); camera.lookAt(0, -0.1, 0); }
+  };
+  layout = q.get('layout') || q.get('preview') || 'flat';
+  if (!['flat', 'upright'].includes(layout)) layout = 'flat';
+  resolved = layout; applyLayout(); place();
+  $('modeBtn').hidden = false; $('lesson').hidden = false;
+  $('modeBtn').addEventListener('click', place);
+  const resize = () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+  addEventListener('resize', resize); resize();
+  renderer.setAnimationLoop(() => { tick(); renderer.render(scene, camera); });
+  if (q.has('debug')) window.__mk = { renderer, scene, camera, stage, anchor, narrator, THREE, renderOnce: () => { tick(); renderer.render(scene, camera); } };
+}
+
+// ---------- Эхлүүлэх ----------
+const modelReady = loadModel();
+function readSizes() {
+  W_CM = Math.max(1, Number($('inW').value) || 15); H_CM = Math.max(1, Number($('inH').value) || 20);
+  store('mk.w', W_CM); store('mk.h', H_CM);
+}
+async function begin(kind) {
+  readSizes();
+  await lessonReady;
+  narrator.unlock(); // хэрэглэгч дарсан мөчид дууг нээнэ (iOS)
+  if (kind === 'ar') enableMotion();
+  await modelReady;
+  applyLayout();
+  if (kind === 'ar') startAR(); else startPreview();
+}
+$('startBtn').onclick = () => begin('ar');
+$('deskCam').onclick = () => { $('desk').hidden = true; $('start').hidden = false; };
+$('deskPv').onclick = () => begin('preview');
+
+if (q.has('preview')) { $('start').hidden = true; layout = q.get('preview') || 'flat'; modelReady.then(() => lessonReady).then(() => startPreview()); }
+else if (!isMobile && !q.has('cam')) {
+  // Компьютер: зургийг дэлгэцэнд том харуулж, утсаар уншуулах QR
+  $('start').hidden = true; $('desk').hidden = false;
+  try { const qr = qrcode(0, 'M'); qr.addData(location.href.split('#')[0]); qr.make(); $('qr').innerHTML = qr.createSvgTag({ scalable: true, margin: 0 }); } catch {}
+}
+</script>
+</body>
+</html>

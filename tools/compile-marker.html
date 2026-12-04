@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marker compiler</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; max-width: 640px; }
+  img { max-width: 160px; display: block; margin: 8px 0; border: 1px solid #ccc; }
+  a.btn { display: inline-block; padding: 8px 14px; background: #ef6b2c; color: #fff; border-radius: 8px; text-decoration: none; }
+</style>
+</head>
+<body>
+<!-- Хөгжүүлэлтийн хэрэгсэл: зургийг MindAR-ийн image target (.mind) болгоно.
+     tools/compile-marker.html?img=markers/liyuan.png  -> "Татах" товчоор liyuan.mind-ийг хадгалаад markers/ хавтсанд хийнэ.
+     (MindAR-ийн албан ёсны онлайн compiler-тэй ижил үр дүн өгнө.) -->
+<h3>MindAR marker compiler</h3>
+<img id="src" alt="">
+<p id="st">Бэлтгэж байна…</p>
+<p id="out"></p>
+<script>
+  // Нуугдсан цонхонд requestAnimationFrame зогсдог тул (?raf=timer) үед timer-ээр орлуулна
+  if (new URLSearchParams(location.search).get('raf') === 'timer') window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 4);
+</script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import { Compiler } from 'https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image.prod.js';
+const q = new URLSearchParams(location.search);
+if (q.get('backend') === 'cpu') { // WebGL ажиллахгүй орчинд (нуугдсан цонх г.м.) CPU дээр боловсруулна — удаан ч найдвартай
+  await import('https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js'); // tf-ийг window.MINDAR.IMAGE.tf болгож гаргана
+  const tf = window.MINDAR.IMAGE.tf;
+  await tf.setBackend('cpu'); await tf.ready();
+}
+const path = q.get('img') || 'markers/liyuan.png';
+const name = path.split('/').pop().replace(/\.\w+$/, '') + '.mind';
+const st = document.getElementById('st');
+document.getElementById('src').src = '../' + path; // зөвхөн харуулах (жижиг)
+// Compiler нь img.width-ийг ашигладаг тул DOM-д ороогүй Image (жинхэнэ хэмжээгээр) өгнө
+const img = new Image();
+img.src = '../' + path;
+if (!img.complete) await new Promise((r, e) => { img.onload = r; img.onerror = e; }); // decode() нуугдсан цонхонд дуусахгүй байж болно
+const compiler = new Compiler();
+const t0 = performance.now();
+await compiler.compileImageTargets([img], (p) => { st.textContent = `Боловсруулж байна… ${p.toFixed(0)}%`; });
+window.__mindSize = [img.width, img.height];
+const buf = await compiler.exportData();
+const blob = new Blob([buf], { type: 'application/octet-stream' });
+st.textContent = `Бэлэн: ${name} (${(buf.byteLength / 1024).toFixed(0)} KB, ${((performance.now() - t0) / 1000).toFixed(1)} сек)`;
+const a = document.createElement('a');
+a.className = 'btn'; a.href = URL.createObjectURL(blob); a.download = name; a.textContent = `${name} татах`;
+document.getElementById('out').append(a);
+window.__mind = { name, bytes: buf.byteLength, blob };
+document.title = 'done';
+</script>
+</body>
+</html>

@@ -43,7 +43,8 @@ const cam = new THREE.PerspectiveCamera(35, W / H, 0.01, 50);
 const zoom = Number(q.get('zoom') || 1); // zoom=4&fy=0.85 -> нүүр ойроос (fy = өндрийн хэдэн хувьд төвлөрөх)
 if (q.has('fy')) c.y = box.min.y + size.y * Number(q.get('fy'));
 const d = size.y * 1.9 / zoom;
-cam.position.set(c.x, c.y + size.y * 0.05 / zoom, c.z + d); cam.lookAt(c);
+const el = THREE.MathUtils.degToRad(Number(q.get('el') || 0)); // el=35 -> дээрээс харсан (ширээн дээрх AR шиг)
+cam.position.set(c.x, c.y + size.y * 0.05 / zoom + d * Math.sin(el), c.z + d * Math.cos(el)); cam.lookAt(c);
 const mixer = new THREE.AnimationMixer(root);
 const clip = gltf.animations.find((a) => a.name === q.get('a')) || gltf.animations[0];
 const mouth = root.getObjectByName('Mouth');

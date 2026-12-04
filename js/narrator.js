@@ -118,6 +118,15 @@ export class Narrator {
     this._emit();
     this._speakCurrent();
   }
+  // Хэрэглэгч товч дарах үед (gesture) дууг "нээнэ" — дараа нь автоматаар (жишээ нь marker олдоход) тоглуулж болно (iOS).
+  unlock() {
+    this._unlockAudio();
+    if (!this.lesson?.audio) return;
+    const a = this._ensureAudio(), src = new URL(this.lesson.audio, document.baseURI).href;
+    if (a.src !== src) a.src = src;
+    a.muted = true;
+    a.play().then(() => { if (!this.playing) a.pause(); a.muted = false; }).catch(() => { a.muted = false; });
+  }
   pause() { this.playing = false; this._halt(); this._emit(); }
   toggle() { this.playing ? this.pause() : this.play(); }
   stop() { this.pause(); this.seg = 0; this.part = 0; this._emit(); }
