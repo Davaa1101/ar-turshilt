@@ -153,6 +153,29 @@ function frontSurf(ellipsoids, x, y, K = 0.012) {
   return best && best.n[2] > 0.25 ? best : null; // хэт хажуу тал руу харсан хэсгийг алгасна
 }
 // Нүүрний текстурыг толгойн урд гадаргуу дээр урдаас тусгана (projection).
+// Босоо тэнхлэгийн дагуух эллипс огтлолуудаас гөлгөр гадаргуу: keys = [[y, a, b, zc], ...] (y өсөх дарааллаар)
+function loftY(keys, sub = 4, W = 48) {
+  const cr = (p0, p1, p2, p3, t) => 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+  const rows = [];
+  for (let i = 0; i < keys.length - 1; i++) for (let j = 0; j < (i === keys.length - 2 ? sub + 1 : sub); j++) {
+    const t = j / sub, k = (q) => keys[Math.max(0, Math.min(keys.length - 1, q))];
+    rows.push([0, 1, 2, 3].map((c) => cr(k(i - 1)[c], k(i)[c], k(i + 1)[c], k(i + 2)[c], t)));
+  }
+  const pos = [], nrm = [], idx = [], C = W + 1, R = rows.length;
+  const P = (r, q) => { const [y, a, b, zc] = rows[r], ph = (q / W) * Math.PI * 2; return [a * Math.cos(ph), y, zc + b * Math.sin(ph)]; };
+  for (let r = 0; r < R; r++) for (let q = 0; q < C; q++) {
+    const p = P(r, q), up = P(Math.min(R - 1, r + 1), q), dn = P(Math.max(0, r - 1), q), nx = P(r, q + 1), pv = P(r, q - 1);
+    const dv = [0, 1, 2].map((i) => up[i] - dn[i]), dh = [0, 1, 2].map((i) => nx[i] - pv[i]);
+    let n = [dv[1] * dh[2] - dv[2] * dh[1], dv[2] * dh[0] - dv[0] * dh[2], dv[0] * dh[1] - dv[1] * dh[0]];
+    const out = [p[0], 0, p[2] - rows[r][3]];
+    if (n[0] * out[0] + n[2] * out[2] < 0) n = n.map((c) => -c);
+    const l = Math.hypot(...n) || 1;
+    pos.push(...p); nrm.push(n[0] / l, n[1] / l, n[2] / l);
+  }
+  for (let r = 0; r < R - 1; r++) for (let q = 0; q < W; q++) { const a = r * C + q, b = a + C; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  return { pos, nrm, idx };
+}
+
 // Урдаас (−Z чиглэлд) тусгах наалт: торын цэг бүрээс урдаас цацраг тусгаж, target гурвалжнуудын хамгийн урд цэг дээр байрлуулна.
 // Хэвтээ гадаргуу, гүнзгий хотгорыг (хэт сунадаг) алгасна.
 function projectDecal(mesh, mat, target, { w, h, cx, cy }, n = 32, off = 0.003) {
@@ -252,12 +275,16 @@ decal(lowerStand, M.ROUNDEL, 0.34, 0.34, SKIRT, Math.asin(-0.1 / 0.3), 0.72);
 
 // ---------- Бие: дээд хэсэг (цээж, бүс, зах) — суусан ч, зогссон ч ижил ----------
 const upper = newMesh();
-add(upper, M.ROBE, xf(frustumG(TORSO.r0, TORSO.r1, TORSO.y0, TORSO.y1), { s: [1, 1, TORSO.zs] }));
-add(upper, M.ROBE, xf(frustumG(0.262, 0.1, 1.4, 1.5), { s: [1, 1, TORSO.zs] }));
-add(upper, M.ROBE, xf(diskG(0.1, 1.5, true), { s: [1, 1, TORSO.zs] }));
-add(upper, M.ROBE, xf(frustumG(0.252, 0.268, 1.05, 1.13), { s: [1, 1, 0.79] }));
-decal(upper, M.ROUNDEL, 0.26, 0.26, TORSO, 0, 1.24); // цээжний луу (бүс, гарын ард)
-for (const a of [-1.1, -0.55, 0.6, 1.2]) add(upper, M.FOLD, wrap(boxG(0.006, 0.16, 0.003), TORSO, a, 1.3, 0.001));
+// Их бие: хүний цээж шиг — өргөн нь гүнээсээ их, цээж бага зэрэг товгор, мөр нь хүзүүнээс мөрний үзүүр хүртэл зөөлөн налуу,
+// мөрний үзүүрээс гар руу бөөрөнхийлөн шилжинэ. (y, хагас өргөн a, хагас гүн b, урагш шилжилт zc) — хооронд нь Catmull-Rom-оор зөөлрүүлнэ.
+const TORSO_KEYS = [
+  [1.05, 0.245, 0.19, 0], [1.15, 0.25, 0.195, 0.004], [1.25, 0.256, 0.2, 0.01], [1.33, 0.263, 0.195, 0.01],
+  [1.38, 0.27, 0.18, 0.004], [1.41, 0.268, 0.165, 0], [1.44, 0.258, 0.15, -0.004], [1.465, 0.235, 0.135, -0.006],
+  [1.485, 0.2, 0.12, -0.006], [1.5, 0.16, 0.108, -0.005], [1.515, 0.12, 0.096, -0.004], [1.53, 0.088, 0.086, -0.003], [1.54, 0.07, 0.07, -0.002],
+];
+add(upper, M.ROBE, loftY(TORSO_KEYS, 4, 64));
+add(upper, M.ROBE, xf(frustumG(0.252, 0.268, 1.05, 1.13), { s: [1, 1, 0.79] }));         // бүсний дээгүүр унжсан дээл
+projectDecal(upper, M.ROUNDEL, upper[M.ROBE], { w: 0.26, h: 0.26, cx: 0, cy: 1.25 });     // цээжний луу (бүс, гарын ард)
 // Дугуй зах + доторх цагаан зах, хүзүү
 add(upper, M.ROBE, frustumG(0.092, 0.082, 1.46, 1.52, 32));
 add(upper, M.WHITE, frustumG(0.074, 0.068, 1.5, 1.54, 32));
@@ -314,7 +341,7 @@ function lapLoft(mesh, mat, grow = 0, yStop = HEM_Y) {
   }
   for (let r = 0; r < R - 1; r++) for (let k = 0; k < W; k++) {
     const a = r * C + k, b = a + C;
-    idx.push(a, b, a + 1, a + 1, b, b + 1);
+    idx.push(a, a + 1, b, a + 1, b + 1, b); // гадагш харсан эргэлт (эс бөгөөс хоёр талт материал дээр харанхуй харагдана)
   }
   add(mesh, mat, { pos, nrm, idx });
   return { zHem: path[path.length - 1][1] };
@@ -431,11 +458,11 @@ const mouth = newMesh();
 add(mouth, M.MOUTH, xf(sphereG(1, 16, 10), { s: [0.018, 0.012, 0.007] }));
 
 // ---------- Гар (өргөн ханцуйтай) ----------
-const SH_Y = 1.42, SH_X = 0.27, UPPER = 0.3, FORE = 0.25;
+const SH_Y = 1.395, SH_X = 0.238, UPPER = 0.3, FORE = 0.25; // мөрний үе их биеийн мөрний бөөрөнхий хэсэг дотор
 const ARM = { r0: 0.105, r1: 0.088, y0: -UPPER, y1: 0, zs: 1 };
 function upperArm(side) {
   const m = newMesh();
-  add(m, M.ROBE, sphereG(0.092, 20, 12));
+  add(m, M.ROBE, xf(sphereG(1, 24, 14), { s: [0.088, 0.08, 0.086] }));  // мөрний булчин (их биеийн мөртэй уусна)
   add(m, M.ROBE, frustumG(ARM.r0, ARM.r1, ARM.y0, ARM.y1, 28));
   // Мөрний луу (зургаас тайрсан, урдаас харагдана)
   if (side < 0) decal(m, M.SH_R, 0.22, 0.22, ARM, -0.4, -0.13);
