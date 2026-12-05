@@ -93,6 +93,12 @@ for mat in obj.data.materials:
             if sock:
                 for l in list(sock.links): mat.node_tree.links.remove(l)
                 sock.default_value = val
+    # AO (occlusion) текстурыг авна: сайтын гэрэлтүүлэгт нүдний хонхорыг хэт харанхуй болгодог
+    for n in mat.node_tree.nodes:
+        if n.type == "GROUP" and n.node_tree and "gltf" in n.node_tree.name.lower():
+            for inp in n.inputs:
+                if "occlusion" in inp.name.lower():
+                    for l in list(inp.links): mat.node_tree.links.remove(l)
     for n in mat.node_tree.nodes:
         if n.type == "TEX_IMAGE" and n.image and max(n.image.size) > args.tex:
             n.image.scale(args.tex, args.tex)
@@ -147,7 +153,7 @@ near = V[(np.abs(V[:, 2] - mz) < 0.02) & (np.abs(V[:, 0] - hx) < 0.04)]
 my = near[:, 1].min() if len(near) else hy - 0.1          # Blender-д урд тал нь -Y
 bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=1, location=(0, 0, 0))
 mouth = bpy.context.active_object; mouth.name = "Mouth"
-mouth.scale = (0.022, 0.008, 0.013); bpy.ops.object.transform_apply(scale=True)   # хэмжээг mesh-д шингээнэ
+mouth.scale = (0.016, 0.006, 0.009); bpy.ops.object.transform_apply(scale=True)   # хэмжээг mesh-д шингээнэ
 # Сайтын дүрэм: Mouth node-ийн scale.y (Blender-д Z) 0.15 = хаалттай, ярихад 1.2 хүртэл өснө
 mmat = bpy.data.materials.new("Am"); mmat.use_nodes = True
 mb = next(n for n in mmat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
@@ -165,28 +171,62 @@ if args.decals:
     src = bpy.data.images.load(os.path.abspath(cfg["image"]))
     W_, H_ = src.size
     S = np.empty(W_ * H_ * 4, dtype=np.float32); src.pixels.foreach_get(S); S = S.reshape(H_, W_, 4)   # доороос дээш мөрүүд
+    def sample_src(px, py):   # зургийн (x, y — дээрээс) пиксел -> RGBA (bilinear)
+        px = np.clip(px, 0, W_ - 1.001); yb = np.clip(H_ - 1 - py, 0, H_ - 1.001)
+        x0_, y0_ = np.floor(px).astype(int), np.floor(yb).astype(int); fx, fy = (px - x0_)[..., None], (yb - y0_)[..., None]
+        return (S[y0_, x0_] * (1 - fx) * (1 - fy) + S[y0_, x0_ + 1] * fx * (1 - fy) + S[y0_ + 1, x0_] * (1 - fx) * fy + S[y0_ + 1, x0_ + 1] * fx * fy)
     for d in cfg["decals"]:
-        x0, y0, x1, y1 = d["crop"]; cw, ch = x1 - x0, y1 - y0
-        crop = S[H_ - y1:H_ - y0, x0:x1].copy()                                                     # Blender: доод мөр эхэнд
-        yy, xx = np.mgrid[0:ch, 0:cw]; u = (xx + 0.5) / cw * 2 - 1; v = (yy + 0.5) / ch * 2 - 1
-        if d.get("shape") == "circle": dist = np.sqrt(u * u + v * v); a = 1 - np.clip((dist - 0.9) / 0.1, 0, 1)
-        else: a = (1 - np.clip((np.abs(u) - 0.92) / 0.08, 0, 1)) * (1 - np.clip((np.abs(v) - 0.8) / 0.2, 0, 1))
-        crop[:, :, 3] = a
+        if d.get("shape") == "face":
+            # Нүүр: зургийн ойрын хагасыг эргэлтийн нарийслыг засаад (sx) толин тусгалаар тэгш хэмтэй болгоно.
+            # Загварын (x - hx, z) -> зургийн (noseX + |x|/(scale*sx), eyeY + (eyeZ - z)/scale)
+            bw, bz0, bz1 = d["halfWidth"], d["z"][0], d["z"][1]
+            cw, ch = 192, int(192 * (bz1 - bz0) / (2 * bw))
+            yy, xx = np.mgrid[0:ch, 0:cw]
+            mx = (xx + 0.5) / cw * 2 * bw - bw; mz = bz0 + (yy + 0.5) / ch * (bz1 - bz0)       # доод мөр = bz0
+            px = d["noseX"] + np.abs(mx) / (d["scale"] * d["sx"]); py = d["eyeY"] + (d["eyeZ"] - mz) / d["scale"]
+            crop = sample_src(px, py)
+            mk = d["mask"]; dist = np.sqrt((mx / mk["rx"]) ** 2 + ((mz - mk["cz"]) / mk["rz"]) ** 2)
+            crop[:, :, 3] = 1 - np.clip((dist - 0.85) / 0.15, 0, 1)   # 0.85 хүртэл бүрэн тунгалаг бус
+            d = dict(d, size=[2 * bw, bz1 - bz0], center=[hx, (bz0 + bz1) / 2], bone="Head")
+        else:
+            x0, y0, x1, y1 = d["crop"]; cw, ch = x1 - x0, y1 - y0
+            crop = S[H_ - y1:H_ - y0, x0:x1].copy()                                                 # Blender: доод мөр эхэнд
+            yy, xx = np.mgrid[0:ch, 0:cw]; u = (xx + 0.5) / cw * 2 - 1; v = (yy + 0.5) / ch * 2 - 1
+            if d.get("shape") == "circle": dist = np.sqrt(u * u + v * v); a = 1 - np.clip((dist - 0.9) / 0.1, 0, 1)
+            else: a = (1 - np.clip((np.abs(u) - 0.92) / 0.08, 0, 1)) * (1 - np.clip((np.abs(v) - 0.8) / 0.2, 0, 1))
+            crop[:, :, 3] = a
         img = bpy.data.images.new(d["name"], cw, ch, alpha=True)
-        img.pixels.foreach_set(crop.ravel()); img.file_format = "PNG"; img.pack()
+        img.pixels.foreach_set(crop.astype(np.float32).ravel()); img.file_format = "PNG"; img.pack()
         # тор: XZ хавтгай, урд (-Y) тийш харна
-        bpy.ops.mesh.primitive_grid_add(x_subdivisions=48, y_subdivisions=48, size=1, location=(0, 0, 0))
+        sub = d.get("grid", 48)
+        bpy.ops.mesh.primitive_grid_add(x_subdivisions=sub, y_subdivisions=sub, size=1, location=(0, 0, 0))
         g = bpy.context.active_object; g.name = d["name"]
         g.rotation_euler = (math.radians(90), 0, 0); g.scale = (d["size"][0], d["size"][1], 1)
         g.location = (d["center"][0], -1.0, d["center"][1])
         bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
         sw = g.modifiers.new("wrap", "SHRINKWRAP"); sw.target = obj; sw.wrap_method = "PROJECT"
-        sw.use_project_y = True; sw.use_negative_direction = True; sw.use_positive_direction = True; sw.offset = 0.004
+        sw.use_project_y = True; sw.use_negative_direction = True; sw.use_positive_direction = True; sw.offset = d.get("offset", 0.004)
         bpy.ops.object.modifier_apply(modifier=sw.name)
         # Биед тусаагүй (анхны хавтгай дээрээ үлдсэн) цэгүүдийг устгана — эс бөгөөс сунасан зураас гарна
         bm = bmesh.new(); bm.from_mesh(g.data)
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y < -0.6], context="VERTS")
         bm.to_mesh(g.data); bm.free(); g.data.update()
+        if d.get("shape") == "face":
+            # (1) Наалтын торыг гөлгөр болгоно (TRELLIS-ийн шовх сахлыг дагаж хэврээгүй, жигд нүүр)
+            bpy.context.view_layer.objects.active = g
+            sm = g.modifiers.new("smooth", "SMOOTH"); sm.factor = 0.7; sm.iterations = 12
+            bpy.ops.object.modifier_apply(modifier=sm.name)
+            # (2) Наалтын бүрэн тунгалаг бус төв хэсгийн ард байгаа TRELLIS-ийн урд гадаргууг устгана — юу ч цоолж гарахгүй
+            mk = d["mask"]
+            bm = bmesh.new(); bm.from_mesh(obj.data)
+            def core(v):
+                c = v.co; dd = math.hypot((c.x - hx) / mk["rx"], (c.z - mk["cz"]) / mk["rz"])
+                return dd < 0.83 and c.y < hy - 0.02
+            doomed = [f for f in bm.faces if all(core(v) for v in f.verts)]
+            bmesh.ops.delete(bm, geom=doomed, context="FACES")
+            bm.to_mesh(obj.data); bm.free(); obj.data.update()
+            print(f"[trellis] face decal: removed {len(doomed)} faces behind it")
+            bpy.context.view_layer.objects.active = g
         m = bpy.data.materials.new(d["name"]); m.use_nodes = True
         nt = m.node_tree; b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
         t = nt.nodes.new("ShaderNodeTexImage"); t.image = img

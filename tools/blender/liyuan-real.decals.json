@@ -1,9 +1,84 @@
 {
-  "_comment": "tools/ref/tang-sheet.jpg (848x1264) зургийн дэлгэрэнгүй хэсгүүдийг загварын урд тал руу тусгана. crop = [x0,y0,x1,y1] пиксел, center = [x, z] метр (урдаас харахад), size = [өргөн, өндөр] метр, bone = хамт хөдлөх яс",
+  "_comment": "tools/ref/tang-sheet.jpg (848x1264) зургийн хурц хэсгүүдийг загварын урд тал руу тусгана. crop = [x0,y0,x1,y1] пиксел, center = [x, z] метр, size = [өргөн, өндөр] метр, bone = хамт хөдлөх яс. face: нүүрийг ойрын хагасаар нь толин тусгалаар (noseX/eyeY пиксел, eyeZ метр, scale м/пиксел, sx = эргэлтийн нарийсал)",
   "image": "tools/ref/tang-sheet.jpg",
   "decals": [
-    { "name": "Tseej_luu", "crop": [608, 1017, 784, 1193], "shape": "circle", "center": [0.0, 1.21], "size": [0.3, 0.3], "bone": "Spine" },
-    { "name": "Hormoi_luu", "crop": [608, 1017, 784, 1193], "shape": "circle", "center": [-0.015, 0.61], "size": [0.31, 0.31], "bone": "Root" },
-    { "name": "Bus", "crop": [552, 912, 797, 970], "shape": "rect", "center": [0.0, 1.015], "size": [0.42, 0.075], "bone": "Spine" }
+    {
+      "name": "Nuur",
+      "shape": "face",
+      "noseX": 251,
+      "eyeY": 223.75,
+      "eyeZ": 1.6475,
+      "scale": 0.001705,
+      "sx": 0.64,
+      "halfWidth": 0.088,
+      "z": [
+        1.515,
+        1.705
+      ],
+      "mask": {
+        "rx": 0.08,
+        "cz": 1.61,
+        "rz": 0.095
+      },
+      "offset": 0.008,
+      "grid": 72
+    },
+    {
+      "name": "Tseej_luu",
+      "crop": [
+        608,
+        1017,
+        784,
+        1193
+      ],
+      "shape": "circle",
+      "center": [
+        0,
+        1.21
+      ],
+      "size": [
+        0.3,
+        0.3
+      ],
+      "bone": "Spine"
+    },
+    {
+      "name": "Hormoi_luu",
+      "crop": [
+        608,
+        1017,
+        784,
+        1193
+      ],
+      "shape": "circle",
+      "center": [
+        -0.015,
+        0.61
+      ],
+      "size": [
+        0.31,
+        0.31
+      ],
+      "bone": "Root"
+    },
+    {
+      "name": "Bus",
+      "crop": [
+        552,
+        912,
+        797,
+        970
+      ],
+      "shape": "rect",
+      "center": [
+        0,
+        1.015
+      ],
+      "size": [
+        0.42,
+        0.075
+      ],
+      "bone": "Spine"
+    }
   ]
 }
