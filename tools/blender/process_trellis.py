@@ -227,6 +227,11 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
     pts = P[iy, ix].astype(np.float64); nrm = NN[iy, ix].astype(np.float64)
     nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
     print(f"[views] {len(iy)} texels on {T}x{T}")
+    # Загварын гар (A-байрлалын хурууны үзүүр) орчмын текселүүд
+    band = pts[(pts[:, 2] > 0.55) & (pts[:, 2] < 1.25)]
+    tips = [band[np.argmax(band[:, 0])], band[np.argmin(band[:, 0])]] if len(band) else []
+    near_hand = np.zeros(len(pts), bool)
+    for tp in tips: near_hand |= np.linalg.norm(pts - tp, axis=1) < 0.13
     bvh = BVHTree.FromObject(obj, bpy.context.evaluated_depsgraph_get())
 
     def sample(C, x, y):   # bilinear
@@ -284,7 +289,11 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         else:
             p = params(max(cands, key=lambda c: c[0]))
         print(f"[views] {vw['name']}: IoU {p['iou']:.3f}, yaw {math.degrees(p['dl']):+.1f} deg, {sc:.1f} px/m")
-        vlist.append(dict(name=vw["name"], head_power=vw.get("head_power", cfg.get("power", 4)), hxf=vw.get("head_exclude_front"), zmin=vw.get("z_min"),
+        Ci = C * 255; R_, G_, B_ = Ci[..., 0], Ci[..., 1], Ci[..., 2]
+        # арьс: дулаан цайвар (B > 110, G - B > 18); дээлийн шар (B < 100), ягаан энгэр (G - B ~ 19 хүрэхгүй), ирмэг, хатгамлын
+        # гялбаа зэрэг нарийн/жижиг зүйлсийг нээлтээр (том хэсгээс (erode 3) эхэлж бүх холбоотой арьс — нарийн хуруу — руу тэлээд, хүрээ шугамд 6 px нэмнэ) хасна, үлдсэн нь гар, нүүр
+        skin = (B_ > 110) & (R_ - B_ > 25) & (R_ - B_ < 110) & (R_ > G_) & (G_ > B_) & (G_ - B_ > 18)
+        vlist.append(dict(name=vw["name"], hand_mask=dilate(grow(erode(skin, 3), dilate(skin, 2)), 6), head_power=vw.get("head_power", cfg.get("power", 4)), hxf=vw.get("head_exclude_front"), zmin=vw.get("z_min"),
                           C=C, M=Me, d=p["d"], r=p["r"], sc=sc, c0=p["c0"], t0=p["t0"], Mfull=M))
         if vw.get("reference"):
             g = np.nonzero(nrm @ p["d"] > 0.6)[0]
@@ -319,6 +328,12 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         org = pts[sel] + vw["d"] * 0.004 + nrm[sel] * 0.001
         vis = np.array([bvh.ray_cast(Vector(o), dv, 4.0)[0] is None for o in org], bool)
         sel = sel[vis]
+        # Зурагт гар биеийн хажууд унжсан ч загварт гар ханцуйны үзүүрт (A-байрлал) байдаг — зургийн гарыг (арьс + хүрээ)
+        # загварын гараас хол, толгойноос доош текселд будахгүй (эс бөгөөс дээлийн хажууд "сүнс гар" гарна)
+        hit = vw["hand_mask"][row[sel].round().astype(int), col[sel].round().astype(int)]
+        drop = hit & ~near_hand[sel] & (pts[sel, 2] < cfg.get("head_z", 1.47) - 0.12)
+        if drop.any(): print(f"[views] {vw["name"]}: {int(drop.sum())} ghost-hand texels skipped")
+        sel = sel[~drop]
         x, y = col[sel], row[sel]; x0_, y0_ = np.floor(x).astype(int), np.floor(y).astype(int)
         fx, fy = (x - x0_)[:, None], (y - y0_)[:, None]
         c = C[y0_, x0_] * (1 - fx) * (1 - fy) + C[y0_, x0_ + 1] * fx * (1 - fy) + C[y0_ + 1, x0_] * (1 - fx) * fy + C[y0_ + 1, x0_ + 1] * fx * fy
@@ -338,10 +353,6 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
             print(f"[views] {int(bad.sum())} light-grey head texels refilled")
         # Гарын (A-байрлалын хурууны үзүүр орчмын) өнгийг далд гадаргуу руу (ханцуйн доторлогоо, гарын ард) тараахгүй —
         # эс бөгөөс гар өргөхөд ханцуйн дотор арьсан толбо гарч ирнэ
-        band = pts[(pts[:, 2] > 0.55) & (pts[:, 2] < 1.25)]
-        tips = [band[np.argmax(band[:, 0])], band[np.argmin(band[:, 0])]] if len(band) else []
-        near_hand = np.zeros(len(pts), bool)
-        for tp in tips: near_hand |= np.linalg.norm(pts - tp, axis=1) < 0.13
         src_ok = good & ~near_hand
         print(f"[views] {int((good & near_hand).sum())} hand texels excluded as fill source")
         gi = np.nonzero(src_ok)[0]
