@@ -261,6 +261,8 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
     vn = vn.reshape(-1, 3)
     TUV = (uv[tl] * T - 0.5).reshape(nt, 3, 2); TP = V[tv].reshape(nt, 3, 3); TN = vn[tv].reshape(nt, 3, 3)
     P = np.zeros((T, T, 3), np.float32); NN = np.zeros((T, T, 3), np.float32); cov = np.zeros((T, T), bool)
+    TI = np.zeros((T, T), np.int32)   # тексел бүрийн гурвалжин (жинхэнэ хавтгай нормалийг авахад)
+    FNt = np.empty(nt * 3, np.float32); me.loop_triangles.foreach_get("normal", FNt); FNt = FNt.reshape(nt, 3)
     lo = np.floor(TUV.min(1)).astype(int).clip(0, T - 1); hi = np.ceil(TUV.max(1)).astype(int).clip(0, T - 1)
     for t in range(nt):
         (ax, ay), (bx, by), (cx_, cy_) = TUV[t]
@@ -272,10 +274,11 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         ins = (l0 >= -1e-4) & (l1 >= -1e-4) & (l2 >= -1e-4)
         if not ins.any(): continue
         L = np.stack([l0[ins], l1[ins], l2[ins]], 1)
-        P[Y[ins], X[ins]] = L @ TP[t]; NN[Y[ins], X[ins]] = L @ TN[t]; cov[Y[ins], X[ins]] = True
+        P[Y[ins], X[ins]] = L @ TP[t]; NN[Y[ins], X[ins]] = L @ TN[t]; cov[Y[ins], X[ins]] = True; TI[Y[ins], X[ins]] = t
     iy, ix = np.nonzero(cov)
     pts = P[iy, ix].astype(np.float64); nrm = NN[iy, ix].astype(np.float64)
     nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
+    fnrm = FNt[TI[iy, ix]].astype(np.float64)   # гурвалжны хавтгай нормаль (хонхорт гөлгөрүүлсэн нормаль хэт "урагш" харсан болдог)
     print(f"[views] {len(iy)} texels on {T}x{T}")
     # Загварын гар (A-байрлалын хурууны үзүүр) орчмын текселүүд
     band = pts[(pts[:, 2] > 0.55) & (pts[:, 2] < 1.25)]
@@ -346,7 +349,9 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         # арьс: дулаан цайвар (B > 110, G - B > 18); дээлийн шар (B < 100), ягаан энгэр (G - B ~ 19 хүрэхгүй), ирмэг, хатгамлын
         # гялбаа зэрэг нарийн/жижиг зүйлсийг нээлтээр (том хэсгээс (erode 3) эхэлж бүх холбоотой арьс — нарийн хуруу — руу тэлээд, хүрээ шугамд 6 px нэмнэ) хасна, үлдсэн нь гар, нүүр
         skin = (B_ > 110) & (R_ - B_ > 25) & (R_ - B_ < 110) & (R_ > G_) & (G_ > B_) & (G_ - B_ > 18)
-        vlist.append(dict(name=vw["name"], hand_mask=dilate(grow(erode(skin, 3), dilate(skin, 2)), 6), head_power=vw.get("head_power", cfg.get("power", 4)), hxf=vw.get("head_exclude_front"), zmin=vw.get("z_min"),
+        Dm = np.zeros(M.shape, np.float32); mm = M.copy()   # зургийн дүрсний ирмэг хүртэлх зай (px, 12 хүртэл)
+        for _ in range(12): mm = erode(mm, 1); Dm += mm
+        vlist.append(dict(name=vw["name"], edge_dist=Dm, hand_mask=dilate(grow(erode(skin, 3), dilate(skin, 2)), 6), head_power=vw.get("head_power", cfg.get("power", 4)), hxf=vw.get("head_exclude_front"), zmin=vw.get("z_min"),
                           C=C, M=Me, d=p["d"], r=p["r"], sc=sc, c0=p["c0"], t0=p["t0"], Mfull=M))
         if vw.get("reference"):
             g = np.nonzero(nrm @ p["d"] > 0.6)[0]
@@ -365,6 +370,8 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
 
     power = cfg.get("power", 4); w0 = cfg.get("fallback", 0.03)
     acc = np.zeros((len(iy), 3)); wsum = np.zeros(len(iy))
+    mc = np.zeros(len(iy))   # аль нэг зураг тухайн цэгийг хэр шууд харсан (хамгийн их n·d) — бага бол зөвхөн хажуунаас "долоосон" сунасан өнгө
+    dom = np.full(len(iy), -1); wbest = np.zeros(len(iy))   # аль зураг давамгайлсан (шалгах горимд)
     for vw in vlist:
         C, M = vw["C"], vw["M"]; h, w = M.shape
         # толгойд (head_z-ээс дээш) хажуугийн зургийн профиль нүүр хацар дээр "хоёр дахь нүүр" болж буухгүйн тулд илүү хурц жин
@@ -377,6 +384,15 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         col = (pts @ vw["r"]) * vw["sc"] + vw["c0"]; row = vw["t0"] + (Hm - pts[:, 2]) * vw["sc"]
         ok = (wt > 1e-3) & (col >= 0) & (col < w - 1) & (row >= 0) & (row < h - 1)
         ok[ok] = M[row[ok].round().astype(int), col[ok].round().astype(int)]
+        eg = cfg.get("edge_guard")
+        if eg:
+            # Зургийн дүрсний ирмэг орчим (хар хүрээ шугам, сүүдэр) загварын ирмэгтэй яг таардаггүй тул тэнд жинг бууруулна —
+            # эс бөгөөс ханцуй-биеийн хонхорт урт бараан судал буудаг. Толгойд (сахал, малгайн далавч нарийн) хэрэглэхгүй.
+            oi = np.nonzero(ok)[0]
+            de = vw["edge_dist"][row[oi].round().astype(int), col[oi].round().astype(int)]
+            tq = np.clip((de - eg[0]) / (eg[1] - eg[0]), 0, 1); fq = tq * tq * (3 - 2 * tq)
+            fq = np.where(pts[oi, 2] > cfg.get("head_z", 99.0), 1.0, fq)
+            wt[oi] *= fq
         # харагдах эсэх: гадаргуугаас камер руу туяа — өөр юманд мөргөвөл далд
         dv = Vector(vw["d"]); sel = np.nonzero(ok)[0]
         org = pts[sel] + vw["d"] * 0.004 + nrm[sel] * 0.001
@@ -388,16 +404,19 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         drop = hit & ~near_hand[sel] & (pts[sel, 2] < cfg.get("head_z", 1.47) - 0.12)
         if drop.any(): print(f"[views] {vw["name"]}: {int(drop.sum())} ghost-hand texels skipped")
         sel = sel[~drop]
+        mc[sel] = np.maximum(mc[sel], np.minimum(nrm[sel] @ vw["d"], fnrm[sel] @ vw["d"]))
         x, y = col[sel], row[sel]; x0_, y0_ = np.floor(x).astype(int), np.floor(y).astype(int)
         fx, fy = (x - x0_)[:, None], (y - y0_)[:, None]
         c = C[y0_, x0_] * (1 - fx) * (1 - fy) + C[y0_, x0_ + 1] * fx * (1 - fy) + C[y0_ + 1, x0_] * (1 - fx) * fy + C[y0_ + 1, x0_ + 1] * fx * fy
         acc[sel] += wt[sel, None] * c; wsum[sel] += wt[sel]
+        bt = wt[sel] > wbest[sel]; dom[sel[bt]] = vlist.index(vw); wbest[sel[bt]] = wt[sel][bt]
         print(f"[views] {vw['name']}: {len(sel)} texels painted ({vis.mean() * 100:.0f}% visible)")
     if cfg.get("fallback_mode", "trellis") == "nearest":
         # TRELLIS-ийн текстурт найдахгүй (заримдаа бүтэн хар гардаг): зурагт харагдаагүй тексел (мөрний орой, ханцуйн дотор,
         # ул) 3D-д хамгийн ойр, зурагнаас будагдсан текселийн өнгийг авна
         from mathutils.kdtree import KDTree
-        good = wsum > 0.05
+        lo_c, hi_c = cfg.get("conf_cos", [0.0, 0.0])
+        good = (wsum > 0.05) & (mc >= hi_c)   # ханцуй-биеийн хонхор зэрэг ямар ч зураг шууд хардаггүй хэсгийг эх сурвалж болгохгүй
         pure = np.zeros_like(acc); pure[good] = acc[good] / wsum[good, None]
         bc = cfg.get("bad_color")
         if bc:   # толгойн хэсэгт (хүзүүвчээс дээш) дэвсгэр/ирмэгээс орсон цайвар саарал толбыг хөршөөр нь дахин будна
@@ -420,6 +439,21 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         for i in np.nonzero(~good)[0]:
             fill[i] = pure[ga[kda.find(pts[i])[1]]] if near_hand[i] else pure[gi[kd.find(pts[i])[1]]]
         base[iy, ix, :3] = (acc + w0 * fill) / (wsum + w0)[:, None]
+        if hi_c > 0:
+            # Шууд харагдаагүй (зөвхөн налуу өнцгөөс) цэгүүд: сунасан судал, хээний оронд хамгийн ойрын тод хэсгийн өнгө
+            t_ = np.clip((mc - lo_c) / (hi_c - lo_c), 0, 1); conf = t_ * t_ * (3 - 2 * t_)
+            cf = cfg.get("crease_fill")
+            if cf:
+                # Биеийн хонхор (ханцуй-биеийн завсар): ойрын цэгээс авахад "шат" шиг судал гардаг тул дээлийн
+                # дундаж шар өнгийг бага зэрэг бараан (сүүдэр) болгож будна; хар (малгай, гутал), хөх (бүс) хэсгийг хэвээр
+                rp = pure[good] * 255; isr = (rp[:, 2] < 105) & (rp[:, 0] - rp[:, 2] > 60)
+                if isr.sum() > 100:
+                    robe_ref = np.median(pure[good][isr], 0) * cf
+                    body_z = (pts[:, 2] > 0.15) & (pts[:, 2] < cfg.get("head_z", 1.47) - 0.05)
+                    use = body_z & (fill.mean(1) > 0.12) & (fill[:, 0] > fill[:, 2] + 0.05) & ~near_hand
+                    fill = fill.copy(); fill[use] = robe_ref
+            base[iy, ix, :3] = base[iy, ix, :3] * conf[:, None] + fill * (1 - conf[:, None])
+            print(f"[views] {int((conf < 0.5).sum())} grazing-only texels replaced by nearest clear surface")
         print(f"[views] filled {int((~good).sum())} unseen texels from the nearest painted surface")
     else:
         # Зурагт харагдаагүй хэсгүүд (мөрний орой, ханцуйн дотор) TRELLIS-ийн өнгөтэй үлдэнэ — түүнийг зургийн өнгөнд
@@ -451,6 +485,11 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
             target = np.clip(refs[cls] * (0.75 + 0.25 * lum / np.maximum(rl, 1e-3)), 0, 1)   # бага зэрэг сүүдэр хадгална
             base[iy[hc], ix[hc], :3] = cols * (1 - hs) + target * hs
             print(f"[views] hand sharpen: {len(hc)} texels -> skin {int((cls == 0).sum())}, robe {int((cls == 1).sum())}, line {int((cls == 2).sum())}")
+    if os.environ.get("VIEWS_DEBUG"):
+        # шалгах горим: тексел бүрийг давамгайлсан зургийн өнгөөр (урд=улаан, 3/4=улбар, 3/4 толь=ягаан, зүүн=ногоон, баруун=цэнхэр, ар=шар, бөглөсөн=саарал)
+        pal = np.array([[1, 0, 0], [1, 0.5, 0], [1, 0.4, 0.8], [0, 0.8, 0], [0, 0.3, 1], [1, 1, 0]], float)
+        dc = np.where(dom[:, None] >= 0, pal[np.clip(dom, 0, len(pal) - 1)], 0.5)
+        base[iy, ix, :3] = dc * (0.35 + 0.65 * base[iy, ix, :3].mean(1, keepdims=True))
     # арлуудын ирмэгээс гадагш хэдэн пиксел сунгана (нэхээс/залгаас, алсаас харахад mipmap-д харанхуй зураас гарахгүй)
     filled = cov.copy(); rgb = base[..., :3]
     for _ in range(12):
