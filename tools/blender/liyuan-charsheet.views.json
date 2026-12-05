@@ -6,6 +6,7 @@
   "fallback": 0.03,
   "fallback_mode": "nearest",
   "head_z": 1.47,
+  "belt_guard": true,
   "edge_guard": [2, 9],
   "crease_fill": 0.85,
   "conf_cos": [0.5, 0.65],

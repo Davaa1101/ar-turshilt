@@ -453,6 +453,50 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
                     use = body_z & (fill.mean(1) > 0.12) & (fill[:, 0] > fill[:, 2] + 0.05) & ~near_hand
                     fill = fill.copy(); fill[use] = robe_ref
             base[iy, ix, :3] = base[iy, ix, :3] * conf[:, None] + fill * (1 - conf[:, None])
+        if cfg.get("belt_guard"):
+            # Бүс зөвхөн их биеийн гадаргуу дээр (бүсэлхийн өндөрт хамгийн дотор давхарга) байна. Зурагт бүс харагдах газар
+            # загварт ханцуй унжиж байвал бүсний хөх/цагаан өнгө ханцуйн дээр буудаг — тэдгээрийг ойрын дээлийн өнгөөр солино
+            cols = base[iy, ix, :3]; c255 = cols * 255
+            blue = (c255[:, 2] > c255[:, 0] + 25) & (c255[:, 2] > 80)
+            front_blue = blue & (np.abs(pts[:, 0]) < 0.1) & (mc > 0.8)
+            if front_blue.sum() > 50:
+                zb = np.median(pts[front_blue, 2])
+                lum_ = cols.mean(1); sat_ = cols.max(1) - cols.min(1)
+                zone = np.abs(pts[:, 2] - zb) < 0.07
+                cool = (c255[:, 2] >= c255[:, 0] - 5) & (lum_ > 0.3)          # саарал/хөхөвтөр (дээл үргэлж улаан > хөх)
+                belt_like = zone & (blue | ((lum_ > 0.6) & (sat_ < 0.18)) | cool)
+                # Бүсний өнгөтэй цэгүүдийг 1 см-ийн торонд 3D-д холбоост хэсгүүдэд хуваана: жинхэнэ бүс нь бүсэлхийг тойрсон
+                # том тууз (урд, ар), ханцуйн дээр буусан хэсгүүд нь жижиг салангид арлууд — тэдгээрийг ойрын дээлийн өнгөөр будна
+                bi = np.nonzero(belt_like)[0]
+                cell = np.floor(pts[bi] / 0.01).astype(np.int64)
+                keys = {}
+                for j, c in enumerate(map(tuple, cell)): keys.setdefault(c, []).append(j)
+                lab = {}; comps = []
+                for c0_ in keys:
+                    if c0_ in lab: continue
+                    stack = [c0_]; lab[c0_] = len(comps); members = []
+                    while stack:
+                        cc = stack.pop(); members += keys[cc]
+                        for dx in (-1, 0, 1):
+                            for dy in (-1, 0, 1):
+                                for dz in (-1, 0, 1):
+                                    nn_ = (cc[0] + dx, cc[1] + dy, cc[2] + dz)
+                                    if nn_ in keys and nn_ not in lab: lab[nn_] = len(comps); stack.append(nn_)
+                    comps.append(np.array(members))
+                sizes = np.array([len(m) for m in comps]); big = sizes.max() if len(sizes) else 0
+                small = [m for m in comps if len(m) < cfg.get("belt_min_frac", 0.15) * big]
+                out_ = bi[np.concatenate(small)] if small else np.array([], int)
+                # зурагт бүс төвөөс ~0.19 м хүртэл л байдаг; түүнээс гадагш, урагш хардаггүй бүсний өнгө = ханцуй дээр буусан
+                side_ = np.nonzero(belt_like & (np.abs(pts[:, 0]) > cfg.get("belt_halfwidth", 0.16)) & (fnrm[:, 1] > -0.3))[0]
+                out_ = np.union1d(out_, side_)
+                if len(out_):
+                    # ханцуйн доорх (зурагт харагддаггүй) бүсний хэсэг — завсраар харагдахад дээлийн сүүдэртэй шар өнгөтэй
+                    rp = cols[good] * 255; isr = (rp[:, 2] < 105) & (rp[:, 0] - rp[:, 2] > 60)
+                    robe_sh = np.median(cols[good][isr], 0) * cfg.get("crease_fill", 0.85)
+                    base[iy[out_], ix[out_], :3] = robe_sh
+                if os.environ.get("BELT_DEBUG"):
+                    bl = np.nonzero(belt_like)[0]; base[iy[bl], ix[bl], :3] = np.array([1.0, 0.0, 1.0])
+                print(f"[views] belt guard: belt at z={zb:.3f}, {len(comps)} pieces (largest {big}), {len(small)} small pieces + {len(side_)} on sleeves = {len(out_)} texels repainted")
             print(f"[views] {int((conf < 0.5).sum())} grazing-only texels replaced by nearest clear surface")
         print(f"[views] filled {int((~good).sum())} unseen texels from the nearest painted surface")
     else:
