@@ -1,0 +1,20 @@
+{
+  "_comment": "Turnaround-аас үүсгэсэн загварт: нүүрийг tools/ref/tang-sheet.jpg-ийн илүү тод зургаас наана (бусад нь liyuan-turnaround.views.json-оор). eyeZ = turnaround FRONT дээр нүд y=103.5 px -> 1.85 - (103.5-45)/280.5 м.",
+  "image": "tools/ref/tang-sheet.jpg",
+  "decals": [
+    {
+      "name": "Nuur",
+      "shape": "face",
+      "noseX": 251,
+      "eyeY": 223.75,
+      "eyeZ": 1.641,
+      "scale": 0.001705,
+      "sx": 0.64,
+      "halfWidth": 0.088,
+      "z": [1.508, 1.698],
+      "mask": {"rx": 0.08, "cz": 1.603, "rz": 0.095},
+      "offset": 0.008,
+      "grid": 72
+    }
+  ]
+}

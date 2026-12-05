@@ -28,6 +28,8 @@ ap.add_argument("--neck", type=float, default=0.0, help="хүзүүний өнд
 ap.add_argument("--decals", default="", help="JSON: лавлагаа зургийн хурц хэсгүүдийг (хээ, бүс) урдаас наах")
 ap.add_argument("--tex-gain", type=float, default=1.0, help="суурь өнгөний гэрэлтүүлэг (1 = өөрчлөхгүй)")
 ap.add_argument("--tex-sat", type=float, default=1.0, help="суурь өнгөний ханалт")
+ap.add_argument("--views", default="", help="JSON: эргэн тойрны (turnaround) зургийн урд/ар/хажуу харагдацыг текстур руу тусгана")
+ap.add_argument("--debug-dir", default="", help="тусгалын тааруулгын шалгах зургуудыг энд хадгална")
 args = ap.parse_args(argv)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -117,6 +119,168 @@ for mat in obj.data.materials:
     for n in list(mat.node_tree.nodes):
         if n.type == "SEPARATE_COLOR" and not any(l for o in n.outputs for l in o.links): mat.node_tree.nodes.remove(n)
 
+
+# --- 3б. Олон талын тусгал: turnaround зургийн харагдац бүрийг өөрийн чиглэлээс текстур руу тусгаж холино
+def project_views(obj, R, cfg_path, Hm, debug_dir=""):
+    import json, os
+    from mathutils.bvhtree import BVHTree
+    debug_dir = os.path.abspath(debug_dir) if debug_dir else ""
+    cfg = json.load(open(cfg_path, encoding="utf-8"))
+    mat = obj.data.materials[0]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    tex = bsdf.inputs["Base Color"].links[0].from_node.image
+    T = tex.size[0]
+    base = np.empty(T * T * 4, np.float32); tex.pixels.foreach_get(base); base = base.reshape(T, T, 4)   # мөр 0 = доод
+    src = bpy.data.images.load(os.path.abspath(cfg["image"]))
+    W_, H_ = src.size
+    S = np.empty(W_ * H_ * 4, np.float32); src.pixels.foreach_get(S)
+    S = S.reshape(H_, W_, 4)[::-1, :, :3].copy()                                                     # мөр 0 = дээд (зургийн пиксел)
+    bg = np.array(cfg.get("bg", [226, 226, 218]), np.float32) / 255
+
+    def grow(m, allowed):          # m-ээс allowed дотор тархах (flood fill)
+        while True:
+            n = m.copy(); n[1:] |= m[:-1]; n[:-1] |= m[1:]; n[:, 1:] |= m[:, :-1]; n[:, :-1] |= m[:, 1:]; n &= allowed
+            if (n == m).all(): return m
+            m = n
+    def erode(m, k):
+        for _ in range(k):
+            n = m.copy(); n[1:] &= m[:-1]; n[:-1] &= m[1:]; n[:, 1:] &= m[:, :-1]; n[:, :-1] &= m[:, 1:]; m = n
+        return m
+    def dilate(m, k):
+        for _ in range(k):
+            n = m.copy(); n[1:] |= m[:-1]; n[:-1] |= m[1:]; n[:, 1:] |= m[:, :-1]; n[:, :-1] |= m[:, 1:]; m = n
+        return m
+    def figure_mask(C):
+        # дэвсгэр = ирмэгээс холбогдсон, дэвсгэртэй ойр эсвэл саарал сүүдэр (өнгөгүй, цайвар) пиксел
+        lum = C.mean(-1); sat = C.max(-1) - C.min(-1)
+        bgl = (np.abs(C - bg).sum(-1) < 0.18) | ((sat < 0.075) & (lum > 0.43))
+        seed = np.zeros_like(bgl); seed[0] = bgl[0]; seed[-1] = bgl[-1]; seed[:, 0] |= bgl[:, 0]; seed[:, -1] |= bgl[:, -1]
+        M = ~grow(seed, bgl)
+        # хамгийн том хэсэг (голоос) — бичиг, шугамыг хасна
+        cy, cx = np.array(M.shape) // 2
+        ys, xs = np.nonzero(M); k = np.argmin((ys - cy) ** 2 + (xs - cx) ** 2)
+        s0 = np.zeros_like(M); s0[ys[k], xs[k]] = True
+        return grow(s0, M)
+
+    def rotz(v, a):
+        c, s = math.cos(a), math.sin(a); return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]])
+
+    V = verts_np(obj)
+    vlist = []
+    for vw in cfg["views"]:
+        x0, y0, x1, y1 = vw["rect"]; C = S[y0:y1, x0:x1]; M = figure_mask(C)
+        rows = np.nonzero(M.any(1))[0]; top, bot = rows[0], rows[-1]
+        sc = (bot - top) / Hm                                                        # пиксел / метр
+        d0 = R @ np.array(vw["dir"], float); r0 = R @ np.array(vw["right"], float)    # TRELLIS-ийн оролтын зургийн хүрээнээс
+        # Дүрсний тойм (silhouette)-оор тааруулна: эргэлт (δ) × хэвтээ шилжилт × бага босоо шилжилт
+        h, w = M.shape; Md = M[::2, ::2]; best = (-1, 0, 0, 0)
+        # тоймоор эргэлтийг тодорхойлох нь сул (өргөн ханцуй) тул хайх мужийг JSON-оор хязгаарлана; FRONT = TRELLIS-ийн оролт -> 0
+        ya, yb = vw.get("yaw_range", [-12, 12])
+        for dl in np.radians(np.arange(ya, yb + 0.1, 1.5)):
+            r = rotz(r0, dl); uu = V @ r
+            col = ((uu - np.median(uu)) * sc + w / 2) / 2; row = (top + (Hm - V[:, 2]) * sc) / 2
+            Mm = np.zeros_like(Md); ok = (col >= 0) & (col < Md.shape[1] - 1) & (row >= 0) & (row < Md.shape[0] - 1)
+            Mm[row[ok].astype(int), col[ok].astype(int)] = True; Mm = erode(dilate(Mm, 2), 1)
+            for dx in range(-30, 31):
+                Ms = np.roll(Mm, dx, axis=1)
+                for dy in (-1, 0, 1):
+                    Mt = np.roll(Ms, dy, axis=0)
+                    iou = (Mt & Md).sum() / max(1, (Mt | Md).sum())
+                    if iou > best[0]: best = (iou, dl, dx, dy)
+        iou, dl, dx, dy = best
+        r = rotz(r0, dl); d = rotz(d0, dl); uu = V @ r
+        c0 = w / 2 - np.median(uu) * sc + 2 * dx; t0 = top + 2 * dy
+        print(f"[views] {vw['name']}: IoU {iou:.3f}, yaw {math.degrees(dl):+.0f} deg, {sc:.1f} px/m")
+        vlist.append(dict(name=vw["name"], head_power=vw.get("head_power", cfg.get("power", 4)), C=C, M=erode(M, 2), d=d, r=r, sc=sc, c0=c0, t0=t0, Mfull=M))
+        if debug_dir:
+            dbg = np.zeros((h, w, 4), np.float32); dbg[..., 3] = 1; dbg[..., 1] = M * 0.6
+            col = (V @ r) * sc + c0; row = t0 + (Hm - V[:, 2]) * sc
+            ok = (col >= 0) & (col < w) & (row >= 0) & (row < h)
+            dbg[row[ok].astype(int), col[ok].astype(int), 0] = 1
+            im = bpy.data.images.new("dbg_" + vw["name"], w, h); im.pixels.foreach_set(dbg[::-1].ravel())
+            im.filepath_raw = os.path.join(debug_dir, f"fit_{vw['name']}.png"); im.file_format = "PNG"; im.save()
+
+    # Текселүүдийн 3D байрлал, нормаль (UV гурвалжнуудыг растерчилна)
+    me = obj.data; me.calc_loop_triangles()
+    nt = len(me.loop_triangles)
+    tl = np.empty(nt * 3, np.int32); me.loop_triangles.foreach_get("loops", tl)
+    tv = np.empty(nt * 3, np.int32); me.loop_triangles.foreach_get("vertices", tv)
+    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get("uv", uv); uv = uv.reshape(-1, 2)
+    vn = np.empty(len(me.vertices) * 3, np.float32)
+    try: me.vertex_normals.foreach_get("vector", vn)
+    except Exception: me.vertices.foreach_get("normal", vn)
+    vn = vn.reshape(-1, 3)
+    TUV = (uv[tl] * T - 0.5).reshape(nt, 3, 2); TP = V[tv].reshape(nt, 3, 3); TN = vn[tv].reshape(nt, 3, 3)
+    P = np.zeros((T, T, 3), np.float32); NN = np.zeros((T, T, 3), np.float32); cov = np.zeros((T, T), bool)
+    lo = np.floor(TUV.min(1)).astype(int).clip(0, T - 1); hi = np.ceil(TUV.max(1)).astype(int).clip(0, T - 1)
+    for t in range(nt):
+        (ax, ay), (bx, by), (cx_, cy_) = TUV[t]
+        den = (bx - ax) * (cy_ - ay) - (cx_ - ax) * (by - ay)
+        if abs(den) < 1e-9: continue
+        Y, X = np.mgrid[lo[t, 1]:hi[t, 1] + 1, lo[t, 0]:hi[t, 0] + 1]
+        px, py = X - ax, Y - ay
+        l1 = (px * (cy_ - ay) - (cx_ - ax) * py) / den; l2 = ((bx - ax) * py - px * (by - ay)) / den; l0 = 1 - l1 - l2
+        ins = (l0 >= -1e-4) & (l1 >= -1e-4) & (l2 >= -1e-4)
+        if not ins.any(): continue
+        L = np.stack([l0[ins], l1[ins], l2[ins]], 1)
+        P[Y[ins], X[ins]] = L @ TP[t]; NN[Y[ins], X[ins]] = L @ TN[t]; cov[Y[ins], X[ins]] = True
+    iy, ix = np.nonzero(cov)
+    pts = P[iy, ix].astype(np.float64); nrm = NN[iy, ix].astype(np.float64)
+    nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
+    print(f"[views] {len(iy)} texels on {T}x{T}")
+
+    bvh = BVHTree.FromObject(obj, bpy.context.evaluated_depsgraph_get())
+    power = cfg.get("power", 4); w0 = cfg.get("fallback", 0.03)
+    acc = np.zeros((len(iy), 3)); wsum = np.zeros(len(iy))
+    for vw in vlist:
+        C, M = vw["C"], vw["M"]; h, w = M.shape
+        # толгойд (head_z-ээс дээш) хажуугийн зургийн профиль нүүр хацар дээр "хоёр дахь нүүр" болж буухгүйн тулд илүү хурц жин
+        pw = np.where(pts[:, 2] > cfg.get("head_z", 99.0), vw.get("head_power", power), power)
+        wt = np.clip(nrm @ vw["d"], 0, 1) ** pw
+        col = (pts @ vw["r"]) * vw["sc"] + vw["c0"]; row = vw["t0"] + (Hm - pts[:, 2]) * vw["sc"]
+        ok = (wt > 1e-3) & (col >= 0) & (col < w - 1) & (row >= 0) & (row < h - 1)
+        ok[ok] = M[row[ok].round().astype(int), col[ok].round().astype(int)]
+        # харагдах эсэх: гадаргуугаас камер руу туяа — өөр юманд мөргөвөл далд
+        dv = Vector(vw["d"]); sel = np.nonzero(ok)[0]
+        org = pts[sel] + vw["d"] * 0.004 + nrm[sel] * 0.001
+        vis = np.array([bvh.ray_cast(Vector(o), dv, 4.0)[0] is None for o in org], bool)
+        sel = sel[vis]
+        x, y = col[sel], row[sel]; x0_, y0_ = np.floor(x).astype(int), np.floor(y).astype(int)
+        fx, fy = (x - x0_)[:, None], (y - y0_)[:, None]
+        c = C[y0_, x0_] * (1 - fx) * (1 - fy) + C[y0_, x0_ + 1] * fx * (1 - fy) + C[y0_ + 1, x0_] * (1 - fx) * fy + C[y0_ + 1, x0_ + 1] * fx * fy
+        acc[sel] += wt[sel, None] * c; wsum[sel] += wt[sel]
+        print(f"[views] {vw['name']}: {len(sel)} texels painted ({vis.mean() * 100:.0f}% visible)")
+    # Зурагт харагдаагүй хэсгүүд (мөрний орой, ханцуйн дотор) TRELLIS-ийн өнгөтэй үлдэнэ — түүнийг зургийн өнгөнд
+    # ойртуулна: хоёулаа байгаа текселүүдээр сувгийн (R,G,B) харьцааг олж бүх текстурт хэрэглэнэ
+    sure = wsum > 0.3
+    gain = (acc[sure] / wsum[sure, None]).mean(0) / np.maximum(base[iy[sure], ix[sure], :3].mean(0), 1e-3)
+    gain = np.clip(gain, 0.7, 1.6)
+    base[..., :3] = np.clip(base[..., :3] * gain, 0, 1)
+    print(f"[views] TRELLIS colour gain to match drawings: R{gain[0]:.2f} G{gain[1]:.2f} B{gain[2]:.2f}")
+    old = base[iy, ix, :3]
+    new = (acc + w0 * old) / (wsum + w0)[:, None]
+    # Хар хэсгүүд (малгай, гутал) хар хэвээр: зураг, загварын хормой/хүрээ бага зэрэг зөрөхөд гутал дээр шар толбо гардаг
+    lum = lambda c: c @ np.array([0.2126, 0.7152, 0.0722])
+    keep = np.clip((0.16 - lum(old)) / 0.06, 0, 1) * np.clip((lum(new) - lum(old) - 0.12) / 0.1, 0, 1)
+    base[iy, ix, :3] = new * (1 - keep[:, None]) + old * keep[:, None]
+    print(f"[views] kept {int((keep > 0.5).sum())} dark texels (hat/shoes)")
+    # арлуудын ирмэгээс гадагш хэдэн пиксел сунгана (нэхээс/залгаас харагдахгүй)
+    filled = cov.copy(); rgb = base[..., :3]
+    for _ in range(4):
+        a = np.zeros_like(rgb); n = np.zeros((T, T))
+        for sy, sx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            f = np.roll(filled, (sy, sx), (0, 1)); a += np.roll(rgb, (sy, sx), (0, 1)) * f[..., None]; n += f
+        new = (~filled) & (n > 0); rgb[new] = a[new] / n[new, None]; filled |= new
+    base[..., :3] = rgb
+    tex.pixels.foreach_set(base.ravel()); tex.update()
+    if debug_dir:
+        tex.save_render(os.path.join(debug_dir, "texture.png"))
+    print(f"[views] coverage: {(wsum > 0.01).mean() * 100:.0f}% of texels from the drawings")
+    return vlist
+
+if args.views:
+    project_views(obj, R, args.views, Hm, args.debug_dir)
+
 # --- 4. Араг яс: Root (шал) -> Spine (ташаа -> хүзүү) -> Head (хүзүү -> орой)
 V = verts_np(obj)
 neck = args.neck or 0.84 * Hm
@@ -205,17 +369,37 @@ if args.decals:
         g.location = (d["center"][0], -1.0, d["center"][1])
         bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
         sw = g.modifiers.new("wrap", "SHRINKWRAP"); sw.target = obj; sw.wrap_method = "PROJECT"
-        sw.use_project_y = True; sw.use_negative_direction = True; sw.use_positive_direction = True; sw.offset = d.get("offset", 0.004)
+        sw.use_project_y = True; sw.use_negative_direction = True; sw.use_positive_direction = True
+        sw.offset = 0.0 if d.get("shape") == "face" else d.get("offset", 0.004)
         bpy.ops.object.modifier_apply(modifier=sw.name)
-        # Биед тусаагүй (анхны хавтгай дээрээ үлдсэн) цэгүүдийг устгана — эс бөгөөс сунасан зураас гарна
-        bm = bmesh.new(); bm.from_mesh(g.data)
-        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y < -0.6], context="VERTS")
-        bm.to_mesh(g.data); bm.free(); g.data.update()
         if d.get("shape") == "face":
-            # (1) Наалтын торыг гөлгөр болгоно (TRELLIS-ийн шовх сахлыг дагаж хэврээгүй, жигд нүүр)
-            bpy.context.view_layer.objects.active = g
-            sm = g.modifiers.new("smooth", "SMOOTH"); sm.factor = 0.7; sm.iterations = 12
-            bpy.ops.object.modifier_apply(modifier=sm.name)
+            # (1) Нүүрийг гүний зураг (heightfield) болгоно: тусаагүй, толгойн цаашаа (малгайн далавч) үсэрсэн,
+            #     хөршөөсөө огцом зөрсөн цэгүүдийг хөршөөр нь нөхөөд гөлгөршүүлнэ — нүх, шовх, сунасан зураас гарахгүй
+            me_g = g.data; nv = len(me_g.vertices)
+            co = np.empty(nv * 3); me_g.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
+            order = np.lexsort((co[:, 0], co[:, 2])); kk = int(round(math.sqrt(nv)))
+            Yd = co[order, 1].reshape(kk, kk).copy()
+            bad = (Yd < -0.6) | (Yd > hy - 0.03)
+            import warnings; warnings.simplefilter("ignore", RuntimeWarning)
+            Pp = np.pad(np.where(bad, np.nan, Yd), 1, mode="edge")
+            med = np.nanmedian(np.stack([Pp[1 + a:kk + 1 + a, 1 + b:kk + 1 + b] for a in (-1, 0, 1) for b in (-1, 0, 1)]), axis=0)
+            bad |= np.abs(Yd - med) > 0.015
+            Yd[bad] = np.nan
+            for _ in range(600):
+                if not np.isnan(Yd).any(): break
+                Pp = np.pad(Yd, 1, mode="edge")
+                Yd = np.where(np.isnan(Yd), np.nanmean(np.stack([Pp[:-2, 1:-1], Pp[2:, 1:-1], Pp[1:-1, :-2], Pp[1:-1, 2:]]), axis=0), Yd)
+            for _ in range(8):
+                Pp = np.pad(Yd, 1, mode="edge"); Yd = 0.5 * Yd + 0.125 * (Pp[:-2, 1:-1] + Pp[2:, 1:-1] + Pp[1:-1, :-2] + Pp[1:-1, 2:])
+            co[order, 1] = Yd.ravel() - d.get("offset", 0.004)
+            me_g.vertices.foreach_set("co", co.astype(np.float32).ravel()); me_g.update()
+            print(f"[trellis] face decal: filled {int(bad.sum())} of {nv} grid points")
+        else:
+            # Биед тусаагүй (анхны хавтгай дээрээ үлдсэн) цэгүүдийг устгана — эс бөгөөс сунасан зураас гарна
+            bm = bmesh.new(); bm.from_mesh(g.data)
+            bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y < -0.6], context="VERTS")
+            bm.to_mesh(g.data); bm.free(); g.data.update()
+        if d.get("shape") == "face":
             # (2) Наалтын бүрэн тунгалаг бус төв хэсгийн ард байгаа TRELLIS-ийн урд гадаргууг устгана — юу ч цоолж гарахгүй
             mk = d["mask"]
             bm = bmesh.new(); bm.from_mesh(obj.data)
