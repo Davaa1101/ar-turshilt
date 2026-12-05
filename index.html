@@ -48,9 +48,11 @@
   #xrOverlay .ui > * { pointer-events: auto; }
 
   #models { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(0,0,0,.55);
-    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    max-width: calc(100vw - 24px); overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  #models::-webkit-scrollbar { display: none; }  /* утсанд товчнууд багтахгүй бол хажуу тийш гүйлгэнэ */
   #models button { border: 0; background: transparent; color: #fff; font: 600 .95rem system-ui, sans-serif;
-    padding: 8px 16px; border-radius: 999px; cursor: pointer; }
+    padding: 8px 16px; border-radius: 999px; cursor: pointer; flex: 0 0 auto; white-space: nowrap; }
   #models button.on { background: #ef6b2c; }
 
   #mv { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
@@ -176,6 +178,8 @@ const MODELS = {
   liyuan:   { name: 'Ли Юань',     url: 'models/liyuan.glb',   dist: 3.6, height: 1.72, look: 0.38, lesson: 'lessons/lesson1.json', marker: 'marker.html' },
   // Ли Юань 3D: зургийн хуудаснаас TRELLIS.2 + Blender (tools/blender/process_trellis.py)
   liyuan3d: { name: 'Ли Юань 3D',  url: 'models/liyuan-real.glb?v=turnaround', dist: 3.4, height: 1.85, look: 0.5, lesson: 'lessons/lesson1.json' },
+  // Хөдөлгөөнт Ли Юань: дүрийн хуудаснаас (tools/ref/tang-charsheet.jpg), гарын ястай — мэндлэх (Wave), ярихдаа гараар дохих
+  liyuananim: { name: 'Хөдөлгөөнт Ли Юань', url: 'models/liyuan-anim.glb?v=1', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/lesson1.json' },
   // Эрдэмтэн: хуучин гэрэл зураг + видеоны дуугаар (tools/make-scholar.mjs)
   scholar:  { name: 'Эрдэмтэн',    url: 'models/scholar.glb',  dist: 2.8, height: 1.35, look: 0.45, lesson: 'lessons/scholar.json' },
   ger:      { name: 'Гэр',         url: 'models/ger.glb',      dist: 2.4, height: 0.75 },
@@ -307,6 +311,8 @@ function renderSwitcher() {
     b.onclick = () => { if (id !== current) showModel(id); };
     box.appendChild(b);
   }
+  const on = box.querySelector('.on'); // сонгосон загварыг харагдах хэсгийн голд
+  if (on) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
 }
 
 // ---------------- Гироскоп (3DoF): утас эргэхэд гэр байрандаа үлдэнэ ----------------

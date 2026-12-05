@@ -93,6 +93,12 @@ node tools/make-ger.mjs
    Нүүр: текстурын атлас нүүрэнд цөөн пиксел өгдөг тул нүүрийг тусдаа наалт болгоно (`"shape": "face"`, толин тусгалаар тэгш хэмтэй; turnaround хувилбарт илүү тод `tools/ref/tang-sheet.jpg`-ийн нүүр): наалтыг гүний зураг болгон нүх, шовхыг нөхөж гөлгөршүүлнэ, ард нь байгаа TRELLIS-ийн гадаргууг устгаж, AO текстурыг хасна.
    Хамгийн анхны, нэг зургаас хийсэн хувилбарын тохиргоо: `liyuan-real.decals.json`.
    Шалгах: `blender -b --factory-startup -P tools/blender/render_views.py -- --in models/liyuan-real.glb --out views.png` (урд/зүүн/ар/баруун).
+
+   **Хөдөлгөөнт Ли Юань** (`?m=liyuananim`, `models/liyuan-anim.glb`): дүрийн хуудасны FRONT-оор TRELLIS-ийг шинэ seed-ээр дахин ажиллуулж (`ComfyUI_00005.glb`), `--arms`-аар гарын ястай болгосон:
+   ```bash
+   "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup -P tools/blender/process_trellis.py -- --in ComfyUI_00005.glb --out models/liyuan-anim.glb --height 1.85 --faces 60000 --tex 1024 --neck 1.46 --mouth-drop 0.273 --arms --views tools/blender/liyuan-charsheet.views.json --decals tools/blender/liyuan-charsheet.decals.json
+   ```
+   `--arms`: мөр-тохой-бугуй-гарын яс (A-байрлалын хурууны үзүүрээс олно). Жин: битүү болгосон хуулбарын цэг бүр дотроосоо харагдах хамгийн ойр ясанд очно (Blender-ийн bone heat TRELLIS-ийн торон дээр бүтэлгүйтдэг), гадаргуу ба 3D орон зайгаар гөлгөршүүлнэ (ханцуйн нугалаа урагдахгүй), ханцуйн унжсан доод хэсэг бугалгыг дагана (гар өргөхөд ханцуй унжсан хэвээр), толгой зөвхөн Head ястай. Animation: **Wave** (нэг удаа: баруун гараа өргөн мэндэлж бага зэрэг бөхийх), **Idle** (амьсгал, жин шилжүүлэх, гар савлах), **Talk** (толгой дохих, баруун гараар тайлбарлах). Жинг шалгах: `tools/blender/render_weights.py` (улаан = баруун гар, ногоон = зүүн гар).
 3. `index.html`-ийн `MODELS`-д нэмнэ. Араг ястай загварыг `SkeletonUtils.clone`-оор хуулдаг.
 
 ## Зураг таних AR (marker)

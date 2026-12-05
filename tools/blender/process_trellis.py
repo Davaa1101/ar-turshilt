@@ -30,6 +30,7 @@ ap.add_argument("--tex-gain", type=float, default=1.0, help="суурь өнгө
 ap.add_argument("--tex-sat", type=float, default=1.0, help="суурь өнгөний ханалт")
 ap.add_argument("--views", default="", help="JSON: эргэн тойрны (turnaround) зургийн урд/ар/хажуу харагдацыг текстур руу тусгана")
 ap.add_argument("--debug-dir", default="", help="тусгалын тааруулгын шалгах зургуудыг энд хадгална")
+ap.add_argument("--arms", action="store_true", help="гарын яс (мөр-тохой-бугуй-гар) нэмж, гар хөдөлгөсөн Idle/Talk/Wave animation хийнэ (A-байрлалтай загварт)")
 args = ap.parse_args(argv)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -357,6 +358,19 @@ eb = arm_data.edit_bones
 b_root = eb.new("Root"); b_root.head = (0, 0, 0); b_root.tail = (0, 0, 0.15)
 b_spine = eb.new("Spine"); b_spine.head = (0, hy * 0.5, hip); b_spine.tail = (hx, hy, neck); b_spine.parent = b_root
 b_head = eb.new("Head"); b_head.head = (hx, hy, neck); b_head.tail = (hx, hy, Hm); b_head.parent = b_spine; b_head.use_connect = True
+ARM_BONES = []
+if args.arms:
+    # Гар (A-байрлал): хоёр талын хамгийн гадна цэг = хурууны үзүүр; мөр нь хүзүүнээс доош, толгойн голоос ±0.17 м
+    band = V[(V[:, 2] > 0.55) & (V[:, 2] < 1.25)]
+    b_hips = eb.new("Hips"); b_hips.head = (0, hy * 0.5, 0.2); b_hips.tail = (0, hy * 0.5, hip); b_hips.parent = b_root
+    for side, tag, tip in ((1, "L", band[np.argmax(band[:, 0])]), (-1, "R", band[np.argmin(band[:, 0])])):
+        sh = np.array([hx + side * 0.17, hy, neck - 0.05]); u = (tip - sh) / np.linalg.norm(tip - sh)
+        wr = tip - u * 0.10; el = sh + (wr - sh) * 0.5 + np.array([0, 0.02, 0])
+        ua = eb.new(f"UpperArm.{tag}"); ua.head = sh; ua.tail = el; ua.parent = b_spine
+        fa = eb.new(f"ForeArm.{tag}"); fa.head = el; fa.tail = wr; fa.parent = ua; fa.use_connect = True
+        hd = eb.new(f"Hand.{tag}"); hd.head = wr; hd.tail = tip; hd.parent = fa; hd.use_connect = True
+        ARM_BONES += [ua.name, fa.name, hd.name]
+        print(f"[trellis] arm {tag}: shoulder {np.round(sh, 2)}, elbow {np.round(el, 2)}, wrist {np.round(wr, 2)}, tip {np.round(tip, 2)}")
 bpy.ops.object.mode_set(mode="OBJECT")
 
 def smooth(a, b, x):
@@ -365,6 +379,91 @@ z = V[:, 2]
 w_head = smooth(neck - 0.04, neck + 0.05, z)
 w_spine = smooth(hip - 0.08, hip + 0.12, z) * (1 - w_head)
 w_root = 1 - w_head - w_spine
+if ARM_BONES:
+    # Гарын жин: Blender-ийн bone heat TRELLIS-ийн торон дээр бүтэлгүйтдэг тул ижил санааг өөрсдөө бодно —
+    # битүү болгосон хуулбарын цэг бүр дотроосоо "харагдах" (туяа гадаргууг огтлохгүй) хамгийн ойрын ясанд очно,
+    # дараа нь гадаргуугаар гөлгөршүүлнэ. Ингэснээр ханцуй гартаа, хажууд нь байгаа хормой биедээ үлдэнэ.
+    from mathutils.kdtree import KDTree
+    from mathutils.bvhtree import BVHTree as _BVH
+    proxy = obj.copy(); proxy.data = obj.data.copy(); proxy.name = "Proxy"
+    bpy.context.scene.collection.objects.link(proxy)
+    for o in bpy.context.scene.objects: o.select_set(False)
+    bpy.context.view_layer.objects.active = proxy; proxy.select_set(True)
+    rm = proxy.modifiers.new("vox", "REMESH"); rm.mode = "VOXEL"; rm.voxel_size = 0.012   # битүү, цэвэр тор
+    bpy.ops.object.modifier_apply(modifier=rm.name)
+    dm = proxy.modifiers.new("dec", "DECIMATE"); dm.ratio = min(1.0, 20000 / max(1, len(proxy.data.polygons)))
+    bpy.ops.object.modifier_apply(modifier=dm.name)
+    PV = np.array([v.co[:] for v in proxy.data.vertices])
+    PN = np.array([v.normal[:] for v in proxy.data.vertices])
+    pbvh = _BVH.FromObject(proxy, bpy.context.evaluated_depsgraph_get())
+    BONES = [(b.name, np.array(b.head_local[:]), np.array(b.tail_local[:])) for b in rig.data.bones]
+    D = np.full((len(PV), len(BONES)), np.inf); Draw = np.zeros((len(PV), len(BONES)))
+    for k, (nm, h, t) in enumerate(BONES):
+        seg = t - h; tt = np.clip(((PV - h) @ seg) / max(seg @ seg, 1e-9), 0, 1); Cc = h + tt[:, None] * seg
+        dist = np.linalg.norm(PV - Cc, axis=1); Draw[:, k] = dist
+        for i in range(len(PV)):
+            dd = dist[i]
+            if dd < 0.005: D[i, k] = dd; continue
+            dv = (PV[i] - Cc[i]) / dd
+            if pbvh.ray_cast(Vector(Cc[i]), Vector(dv), dd - 0.006)[0] is None: D[i, k] = dd
+    none = ~np.isfinite(D).any(1); D[none] = Draw[none]          # аль ч яс харагдахгүй бол зүгээр хамгийн ойрыг
+    Wb = np.exp(-(D - D.min(1, keepdims=True)) / 0.025); Wb[~np.isfinite(D)] = 0
+    Wb /= Wb.sum(1, keepdims=True)
+    # гадаргуугаар гөлгөршүүлэх (ирмэгийн хөршүүдийн дундаж)
+    E = np.empty(len(proxy.data.edges) * 2, np.int32); proxy.data.edges.foreach_get("vertices", E); E = E.reshape(-1, 2)
+    deg = np.bincount(E.ravel(), minlength=len(PV)).astype(float)[:, None]
+    for _ in range(12):
+        S_ = np.zeros_like(Wb); np.add.at(S_, E[:, 0], Wb[E[:, 1]]); np.add.at(S_, E[:, 1], Wb[E[:, 0]])
+        Wb = 0.5 * Wb + 0.5 * S_ / np.maximum(deg, 1)
+    names = [b[0] for b in BONES]
+    PW = Wb[:, [names.index(n) for n in ARM_BONES]]
+    print(f"[trellis] weight proxy: {len(PV)} verts, {int(none.sum())} with no visible bone")
+    kd = KDTree(len(PV))
+    for i, c in enumerate(PV): kd.insert(c, i)
+    kd.balance()
+    AW = np.zeros((len(V), len(ARM_BONES)))
+    for i, c in enumerate(V):
+        near = kd.find_n(c, 4); ws = np.array([1 / (dd + 1e-4) for _, _, dd in near])
+        AW[i] = (ws[:, None] * PW[[j for _, j, _ in near]]).sum(0) / ws.sum()
+    bpy.data.objects.remove(proxy, do_unlink=True)
+    # Жинг жинхэнэ торын гадаргуугаар хүчтэй гөлгөршүүлнэ: хөрш цэгүүдийн жин огцом зөрвөл гар хөдлөхөд ханцуй "хагарч" шовх гардаг
+    E2 = np.empty(len(obj.data.edges) * 2, np.int32); obj.data.edges.foreach_get("vertices", E2); E2 = E2.reshape(-1, 2)
+    deg2 = np.maximum(np.bincount(E2.ravel(), minlength=len(V)), 1).astype(float)[:, None]
+    for _ in range(10):
+        S2 = np.zeros_like(AW); np.add.at(S2, E2[:, 0], AW[E2[:, 1]]); np.add.at(S2, E2[:, 1], AW[E2[:, 0]])
+        AW = 0.5 * AW + 0.5 * S2 / deg2
+    # Ханцуйн нугалаас (бие биедээ ойр боловч тороор холбогдоогүй) өөр өөр хөдөлж "хуудас" болж урагдахгүйн тулд
+    # жинг 3D орон зайгаар (4 см радиус, Gauss) дунджилна — ойрхон бүх зүйл хамт хөдөлнө
+    kdv = KDTree(len(V))
+    for i, c in enumerate(V): kdv.insert(c, i)
+    kdv.balance()
+    for _ in range(2):
+        AW2 = np.empty_like(AW)
+        for i, c in enumerate(V):
+            nb = kdv.find_range(c, 0.04)
+            js = [j for _, j, _ in nb]; ws = np.exp(-np.array([dd for _, _, dd in nb]) ** 2 / (2 * 0.02 ** 2))
+            AW2[i] = (ws[:, None] * AW[js]).sum(0) / ws.sum()
+        AW = AW2
+    # Ханцуйн унжсан доод хэсэг (шуунаас доош) шуу/гарыг дагаж "самбар" шиг урагш эргэхгүй, бугалга (UpperArm)-ыг
+    # дагаж унжсан хэвээр байна: шуу/гарын жингийн ихэнхийг бугалга руу шилжүүлнэ
+    for tag in ("L", "R"):
+        iu, i_f, ih = (ARM_BONES.index(f"{b}.{tag}") for b in ("UpperArm", "ForeArm", "Hand"))
+        bf = rig.data.bones[f"ForeArm.{tag}"]; h0, t0_ = np.array(bf.head_local[:]), np.array(bf.tail_local[:])
+        seg = t0_ - h0; tt = np.clip(((V - h0) @ seg) / (seg @ seg), 0, 1); below = (h0 + tt[:, None] * seg)[:, 2] - V[:, 2]
+        hang = 0.8 * smooth(0.05, 0.22, below)
+        moved = (AW[:, i_f] + AW[:, ih]) * hang
+        AW[:, i_f] *= 1 - hang; AW[:, ih] *= 1 - hang; AW[:, iu] += moved
+    AW[V[:, 2] < 0.45] = 0                                  # хормойн доод хэсэг, гутал гарт хамаарахгүй
+    AW *= (1 - w_head)[:, None]                             # толгой, сахал, малгайн далавч зөвхөн Head ястай (нүүрний наалт урагдахгүй)
+    tot = AW.sum(1)
+    AW[tot > 1] /= tot[tot > 1, None]; tot = np.minimum(tot, 1)
+    w_head, w_spine, w_root = w_head * (1 - tot), w_spine * (1 - tot), w_root * (1 - tot)
+    print(f"[trellis] arm weights: {int((tot > 0.5).sum())} of {len(V)} vertices mostly on the arms")
+    for k, nm in enumerate(ARM_BONES):
+        vg = obj.vertex_groups.new(name=nm); wv = AW[:, k]
+        for val in np.unique(np.round(wv, 3)):
+            idx = np.where(np.round(wv, 3) == val)[0].tolist()
+            if val > 0.001 and idx: vg.add(idx, float(val), "REPLACE")
 for name, wv in (("Root", w_root), ("Spine", w_spine), ("Head", w_head)):
     vg = obj.vertex_groups.new(name=name)
     for val in np.unique(np.round(wv, 3)):
@@ -501,11 +600,64 @@ def make_action(name, length, keys):
     for pb in rig.pose.bones: pb.rotation_euler = (0, 0, 0)
     return act
 s = 24
-make_action("Idle", 6 * s, {
+def make_action_world(name, keys):
+    # keys: яс -> [(секунд, [(тэнхлэг "x"/"y"/"z", градус), ...]), ...] — дэлхийн тэнхлэгээр (Blender: X = дүрийн зүүн,
+    # -Y = урд, Z = дээш), ясны амрах байрлалын хүрээнд хөрвүүлнэ: q_local = R⁻¹ · q_world · R
+    from mathutils import Quaternion
+    AX = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}
+    act = bpy.data.actions.new(name); act.use_fake_user = True
+    rig.animation_data.action = act
+    for bone, frames in keys.items():
+        pb = rig.pose.bones[bone]; pb.rotation_mode = "QUATERNION"
+        Rr = rig.data.bones[bone].matrix_local.to_quaternion()
+        for t, rots in frames:
+            q = Quaternion()
+            for ax, deg in rots: q = Quaternion(AX[ax], math.radians(deg)) @ q
+            pb.rotation_quaternion = Rr.inverted() @ q @ Rr
+            pb.keyframe_insert("rotation_quaternion", frame=round(t * s))
+    rig.animation_data.action = None
+    for pb in rig.pose.bones: pb.rotation_quaternion = (1, 0, 0, 0); pb.rotation_euler = (0, 0, 0)
+    return act
+if args.arms:
+    # Тэмдэглэгээ: x+ = толгой/их бие урагш бөхийх; гарын хувьд x- = гар урагш өргөх; z+ = дүрийн зүүн тийш эргэх;
+    # баруун гарыг (R, -X тал) гадагш = y+, зүүн гарыг (L) гадагш = y-
+    Z = [("x", 0)]
+    make_action_world("Idle", {   # 6 сек: амьсгал, жин шилжүүлэх, эргэн тойрноо харах, гар бага зэрэг савлах
+        "Spine": [(0, Z), (1.5, [("x", 0.8), ("y", 0.6)]), (3, [("x", 0.2), ("z", 1.5)]), (4.5, [("x", 0.8), ("y", -0.6)]), (6, Z)],
+        "Head": [(0, Z), (1.5, [("z", 5)]), (3, [("x", 2)]), (4.5, [("z", -4.5)]), (6, Z)],
+        "UpperArm.R": [(0, Z), (1.5, [("x", -3), ("y", -1.5)]), (3, [("x", 1)]), (4.5, [("x", -2), ("y", 1)]), (6, Z)],
+        "UpperArm.L": [(0, Z), (1.5, [("x", 1)]), (3, [("x", -3), ("y", 1.5)]), (4.5, [("x", -1)]), (6, Z)],
+        "ForeArm.R": [(0, Z), (3, [("x", -5)]), (6, Z)],
+        "ForeArm.L": [(0, Z), (3, [("x", -4)]), (6, Z)],
+        "Hand.R": [(0, Z), (2, [("x", -8)]), (4, [("x", 4)]), (6, Z)],
+        "Hand.L": [(0, Z), (2, [("x", 4)]), (4, [("x", -8)]), (6, Z)],
+    })
+    make_action_world("Talk", {   # 4 сек: толгой дохих, их бие эргэх, баруун гараар тайлбарлах, зүүн гар дагах
+        "Spine": [(0, Z), (1, [("x", 1.5), ("z", 3)]), (2, [("x", 0.5)]), (3, [("x", 1.5), ("z", -2.5)]), (4, Z)],
+        "Head": [(0, Z), (0.5, [("x", 4)]), (1, [("x", -1), ("z", 7)]), (1.5, [("x", 3.5), ("z", 2)]), (2, [("z", 1)]),
+                 (2.5, [("x", 4)]), (3, [("x", -1), ("z", -7)]), (3.5, [("x", 3), ("z", -2)]), (4, Z)],
+        "UpperArm.R": [(0, Z), (0.8, [("x", -9), ("y", 3)]), (1.6, [("x", -4), ("y", 1)]), (2.4, [("x", -10), ("y", 4)]), (3.3, [("x", -3)]), (4, Z)],
+        "ForeArm.R": [(0, Z), (0.8, [("x", -16)]), (1.2, [("x", -11)]), (1.6, [("x", -7)]), (2.4, [("x", -18)]), (3.3, [("x", -5)]), (4, Z)],
+        "Hand.R": [(0, Z), (0.8, [("x", -12)]), (1.2, [("x", -3)]), (1.6, [("x", -10)]), (2.4, [("x", -14)]), (2.8, [("x", -5)]), (4, Z)],
+        "UpperArm.L": [(0, Z), (1.4, [("x", -4), ("y", -1)]), (2.6, [("x", -6), ("y", -2)]), (4, Z)],
+        "ForeArm.L": [(0, Z), (1.4, [("x", -7)]), (2.6, [("x", -10)]), (4, Z)],
+        "Hand.L": [(0, Z), (1.4, [("x", -6)]), (2.6, [("x", -10)]), (4, Z)],
+    })
+    make_action_world("Wave", {   # 3 сек, нэг удаа: баруун гараа өргөн мэндлэх, бага зэрэг бөхийх
+        "Spine": [(0, Z), (0.9, [("x", 5)]), (1.6, [("x", 3)]), (3, Z)],
+        "Head": [(0, Z), (0.9, [("x", 7)]), (1.6, [("x", 2)]), (3, Z)],
+        "UpperArm.R": [(0, Z), (0.8, [("x", -18), ("y", 8)]), (2.3, [("x", -18), ("y", 8)]), (3, Z)],
+        "ForeArm.R": [(0, Z), (0.8, [("x", -32)]), (2.3, [("x", -32)]), (3, Z)],
+        "Hand.R": [(0, Z), (0.8, [("x", -20)]), (1.1, [("x", -20), ("z", 14)]), (1.4, [("x", -20), ("z", -10)]),
+                   (1.7, [("x", -20), ("z", 14)]), (2.0, [("x", -20), ("z", -10)]), (2.3, [("x", -20)]), (3, Z)],
+        "UpperArm.L": [(0, Z), (0.9, [("x", -5)]), (2.3, [("x", -5)]), (3, Z)],
+    })
+else:
+  make_action("Idle", 6 * s, {
     "Spine": [(0, (0, 0, 0)), (3 * s, (0.6, 0, 0.5)), (6 * s, (0, 0, 0))],
     "Head": [(0, (0, 0, 0)), (int(1.5 * s), (0, 0, 4)), (3 * s, (1.5, 0, 1)), (int(4.5 * s), (0, 0, -3.5)), (6 * s, (0, 0, 0))],
 })
-make_action("Talk", 4 * s, {
+  make_action("Talk", 4 * s, {
     "Spine": [(0, (0, 0, 0)), (1 * s, (0.8, 0, 0.8)), (2 * s, (0.4, 0, 0)), (3 * s, (0.8, 0, -0.8)), (4 * s, (0, 0, 0))],
     "Head": [(0, (0, 0, 0)), (int(0.5 * s), (3.5, 0, 0)), (1 * s, (-1, 0, 6)), (int(1.5 * s), (3, 0, 2)), (2 * s, (0, 0, 1)),
              (int(2.5 * s), (3.5, 0, 0)), (3 * s, (-1, 0, -6)), (int(3.5 * s), (3, 0, -2)), (4 * s, (0, 0, 0))],
