@@ -32,6 +32,7 @@ ap.add_argument("--views", default="", help="JSON: эргэн тойрны (turn
 ap.add_argument("--debug-dir", default="", help="тусгалын тааруулгын шалгах зургуудыг энд хадгална")
 ap.add_argument("--remesh", type=float, default=0.0, help="voxel remesh хэмжээ (м), ж: 0.005 — цоорсон/толбот гадаргууг битүүлнэ (0 = үгүй)")
 ap.add_argument("--hand-detail", action="store_true", help="гар, нүүрийг багасгахгүй, текстурын нягтыг өсгөнө (гар ×2.5, нүүр ×1.6)")
+ap.add_argument("--new-hands", action="store_true", help="нийлсэн гарыг устгаад хуруу нь салсан шинэ гар бүтээнэ (Hand ясанд залгана)")
 ap.add_argument("--no-rig", action="store_true", help="яс/ам/animation хийхгүй, зөвхөн текстуртай тор гаргана (Mixamo-д)")
 ap.add_argument("--fbx", default="", help="--no-rig үед FBX (текстур шигтгэсэн) мөн гаргана")
 ap.add_argument("--arms", action="store_true", help="гарын яс (мөр-тохой-бугуй-гар) нэмж, гар хөдөлгөсөн Idle/Talk/Wave animation хийнэ (A-байрлалтай загварт)")
@@ -467,6 +468,114 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
 if args.views:
     project_views(obj, R, args.views, Hm, args.debug_dir)
 
+# --- 3в. Шинэ гар: Hunyuan-ий нийлсэн "бээлий" гарыг устгаад хуруу нь тус тусдаа салсан гар бүтээнэ
+HAND_TIPS, HAND_OBJS = {}, {}
+def replace_hands(obj, neck):
+    # Hunyuan-ий гар хуруу нь нийлсэн "бээлий" тул: (1) шууны шугамаар бугуйгаас цааших хэсгийг таслан авч,
+    # (2) оронд нь араг яс (Skin modifier) + Subdivision-оор хуруу нь салсан гөлгөр гар бүтээж, нимгэн хар хүрээ нэмнэ
+    from mathutils import Matrix
+    me = obj.data
+    mat = me.materials[0]; bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    tex = bsdf.inputs["Base Color"].links[0].from_node.image; T = tex.size[0]
+    px = np.empty(T * T * 4, np.float32); tex.pixels.foreach_get(px); px = px.reshape(T, T, 4)
+    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get("uv", uv); uv = uv.reshape(-1, 2)
+    lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get("vertex_index", lv)
+    xy = np.clip((uv * T).astype(int), 0, T - 1)
+    vc = np.zeros((len(me.vertices), 3)); cnt = np.zeros(len(me.vertices))
+    np.add.at(vc, lv, px[xy[:, 1], xy[:, 0], :3]); np.add.at(cnt, lv, 1); vc = vc / np.maximum(cnt, 1)[:, None] * 255
+    R_, G_, B_ = vc[:, 0], vc[:, 1], vc[:, 2]
+    skin = (B_ > 110) & (R_ - B_ > 25) & (R_ - B_ < 110) & (R_ > G_) & (G_ > B_) & (G_ - B_ > 18)
+    skin_rgb = np.median(vc[skin] / 255, 0) if skin.sum() > 20 else np.array([0.85, 0.72, 0.6])
+    V = verts_np(obj)
+    hx_ = V[(V[:, 2] > neck) & (V[:, 2] < neck + 0.12)][:, 0].mean()
+    doomed = np.zeros(len(V), bool)
+    sk = bpy.data.materials.new("Skin"); sk.use_nodes = True
+    sb = next(n for n in sk.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    sb.inputs["Base Color"].default_value = (*[float(x) ** 2.2 for x in skin_rgb], 1); sb.inputs["Roughness"].default_value = 0.6
+    ol = bpy.data.materials.new("HandLine"); ol.use_nodes = True
+    ob = next(n for n in ol.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    ob.inputs["Base Color"].default_value = (0.035, 0.018, 0.01, 1); ob.inputs["Roughness"].default_value = 0.9
+    ol.use_backface_culling = True; sk.use_backface_culling = True
+    for side, tag in ((1, "L"), (-1, "R")):
+        b = V[(V[:, 2] > 0.55) & (V[:, 2] < 1.25)]
+        tip = b[np.argmax(b[:, 0] * side)]
+        sh = np.array([hx_ + side * 0.17, 0.0, neck - 0.05])
+        u = tip - sh; u[1] *= 0.5; u /= np.linalg.norm(u)                     # шууны чиглэл (гар үргэлжилнэ)
+        wn = np.array([0.0, -1.0, 0.0]); wn -= u * (wn @ u); wn /= np.linalg.norm(wn)   # алга урагш
+        v = np.cross(wn, u); v = v if v[0] * side > 0 else -v                   # гадагш (эрхий хуруу)
+        Lh = 0.145
+        wrist = tip - u * Lh
+        # (1) хуучин гар: бугуйн хавтгайгаас цааш, шууны тэнхлэгээс 6.5 см дотор
+        rel = V - wrist; t = rel @ u; radial = np.linalg.norm(rel - np.outer(t, u), axis=1)
+        is_robe = (B_ < 105) & (R_ - B_ > 60)                                    # шар даавуу (ханцуй) — үлдээнэ
+        reg = (t > 0.015) & (t < Lh + 0.06) & ((radial < 0.035) | ((radial < 0.07) & ~is_robe))
+        doomed |= reg
+        HAND_TIPS[tag] = tip
+        # (2) шинэ гар: локал (a = бугуй->хуруу, bb = гадагш, c = алганы тал) — Skin modifier-ийн араг
+        def Pw(a, bb, c): return wrist + u * a + v * bb + wn * c
+        def rot(vec, axis, ang):
+            axis = axis / np.linalg.norm(axis); return vec * math.cos(ang) + np.cross(axis, vec) * math.sin(ang) + axis * (axis @ vec) * (1 - math.cos(ang))
+        pts_, rad_, edges_ = [], [], []
+        def add(p, r, parent=None):
+            pts_.append(p); rad_.append(r); i = len(pts_) - 1
+            if parent is not None: edges_.append((parent, i))
+            return i
+        w0 = add(Pw(0.0, 0, 0), 0.019)
+        p1 = add(Pw(0.045, 0, 0.002), 0.017, w0)
+        for bb, segs, r0 in ((0.0225, (0.031, 0.021, 0.017), 0.0096), (0.0075, (0.034, 0.023, 0.018), 0.0100),
+                             (-0.0075, (0.032, 0.022, 0.017), 0.0095), (-0.0215, (0.026, 0.018, 0.015), 0.0084)):
+            k = add(Pw(0.088, bb, 0.002), r0 * 1.15, p1)
+            s_ = math.radians(3) * bb / 0.0225; d = u * math.cos(s_) + v * math.sin(s_)   # бага зэрэг сарвайлт (тайван гар)
+            p, r, prev = Pw(0.088, bb, 0.002), r0, k
+            for sl, curl in zip(segs, (14, 24, 20)):
+                d = d * math.cos(math.radians(curl)) + wn * math.sin(math.radians(curl)); d /= np.linalg.norm(d)   # алга руу нугална
+                p = p + d * sl; r *= 0.9; prev = add(p, r, prev)
+        d = u * math.cos(math.radians(20)) + v * math.sin(math.radians(20))       # эрхий хуруу: долоовортой зэрэгцэн, урагш 45°
+        d = d * math.cos(math.radians(45)) + wn * math.sin(math.radians(45)); d /= np.linalg.norm(d)
+        p = Pw(0.022, 0.016, 0.008); prev = add(p, 0.0125, w0); r = 0.0112
+        for sl, curl in ((0.028, 6), (0.024, 16), (0.018, 14)):
+            d = d * math.cos(math.radians(curl)) + (-v) * math.sin(math.radians(curl)); d /= np.linalg.norm(d)   # алга руу дотогш
+            p = p + d * sl; r *= 0.9; prev = add(p, r, prev)
+        hm = bpy.data.meshes.new(f"Hand_{tag}"); hm.from_pydata([tuple(x) for x in pts_], edges_, []); hm.update()
+        ho = bpy.data.objects.new(f"Hand_{tag}", hm); bpy.context.scene.collection.objects.link(ho)
+        bpy.ops.object.select_all(action="DESELECT"); ho.select_set(True); bpy.context.view_layer.objects.active = ho
+        skm = ho.modifiers.new("skin", "SKIN"); skm.branch_smoothing = 0.6
+        sv = hm.skin_vertices[0].data
+        for i, r in enumerate(rad_): sv[i].radius = (r, r); sv[i].use_root = (i == 0)
+        bpy.ops.object.modifier_apply(modifier=skm.name)
+        ss = ho.modifiers.new("sub", "SUBSURF"); ss.levels = 2; bpy.ops.object.modifier_apply(modifier=ss.name)
+        hm.materials.append(sk); hm.materials.append(ol)
+        so = ho.modifiers.new("line", "SOLIDIFY"); so.thickness = 0.0013; so.offset = 1.0; so.use_flip_normals = True
+        so.material_offset = 1; so.use_rim = False; bpy.ops.object.modifier_apply(modifier=so.name)   # "доторх" хар бүрхүүл = хүрээ шугам
+        for poly in hm.polygons: poly.use_smooth = True
+        HAND_OBJS[tag] = ho
+        print(f"[hands] {tag}: cut {int(reg.sum())} old verts, new hand {len(hm.vertices)} verts, wrist {np.round(wrist, 3)}")
+    bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
+    gone = [f for f in bm.faces if all(doomed[vv.index] for vv in f.verts)]
+    bmesh.ops.delete(bm, geom=gone, context="FACES")
+    bmesh.ops.delete(bm, geom=[vv for vv in bm.verts if not vv.link_faces], context="VERTS")
+    # гарын орчимд үлдсэн жижиг салангид хэсгүүд (хуучин хурууны үлдэгдэл) — 400-аас цөөн гурвалжинтай бол устгана
+    seen = set(); small = []
+    for f in bm.faces:
+        if f.index in seen: continue
+        comp, stack = [], [f]; seen.add(f.index)
+        while stack:
+            g = stack.pop(); comp.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h.index not in seen: seen.add(h.index); stack.append(h)
+        if len(comp) < 400:
+            cc = np.mean([np.array(vv.co[:]) for g in comp for vv in g.verts], axis=0)
+            if any(np.linalg.norm(cc - tp) < 0.25 for tp in HAND_TIPS.values()): small += comp
+    bmesh.ops.delete(bm, geom=small, context="FACES")
+    bmesh.ops.delete(bm, geom=[vv for vv in bm.verts if not vv.link_faces], context="VERTS")
+    print(f"[hands] removed {len(small)} faces of loose leftover pieces")
+    bm.to_mesh(me); bm.free(); me.update()
+    bpy.ops.object.select_all(action="DESELECT"); obj.select_set(True); bpy.context.view_layer.objects.active = obj
+    print(f"[hands] removed {len(gone)} faces of the old fused hands")
+if args.new_hands:
+    replace_hands(obj, args.neck or 0.84 * Hm)
+
 if args.no_rig:
     # Зөвхөн текстуртай тор (яс, ам, animation-гүй) — Mixamo зэрэг автомат яс суулгагчид оруулахад
     import os
@@ -503,7 +612,7 @@ if args.arms:
     # Гар (A-байрлал): хоёр талын хамгийн гадна цэг = хурууны үзүүр; мөр нь хүзүүнээс доош, толгойн голоос ±0.17 м
     band = V[(V[:, 2] > 0.55) & (V[:, 2] < 1.25)]
     b_hips = eb.new("Hips"); b_hips.head = (0, hy * 0.5, 0.2); b_hips.tail = (0, hy * 0.5, hip); b_hips.parent = b_root
-    for side, tag, tip in ((1, "L", band[np.argmax(band[:, 0])]), (-1, "R", band[np.argmin(band[:, 0])])):
+    for side, tag, tip in ((1, "L", HAND_TIPS.get("L", band[np.argmax(band[:, 0])])), (-1, "R", HAND_TIPS.get("R", band[np.argmin(band[:, 0])]))):
         sh = np.array([hx + side * 0.17, hy, neck - 0.05]); u = (tip - sh) / np.linalg.norm(tip - sh)
         wr = tip - u * 0.10; el = sh + (wr - sh) * 0.5 + np.array([0, 0.02, 0])
         ua = eb.new(f"UpperArm.{tag}"); ua.head = sh; ua.tail = el; ua.parent = b_spine
@@ -512,6 +621,9 @@ if args.arms:
         ARM_BONES += [ua.name, fa.name, hd.name]
         print(f"[trellis] arm {tag}: shoulder {np.round(sh, 2)}, elbow {np.round(el, 2)}, wrist {np.round(wr, 2)}, tip {np.round(tip, 2)}")
 bpy.ops.object.mode_set(mode="OBJECT")
+for tag, ho in HAND_OBJS.items():   # шинэ гар Hand ясыг (эсвэл гаргүй бол Spine) хатуу дагана
+    ho.parent = rig; ho.parent_type = "BONE"; ho.parent_bone = f"Hand.{tag}" if ARM_BONES else "Spine"
+    ho.matrix_world = Matrix.Identity(4)
 
 def smooth(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
