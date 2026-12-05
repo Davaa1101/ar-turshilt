@@ -31,6 +31,7 @@ ap.add_argument("--tex-sat", type=float, default=1.0, help="суурь өнгө�
 ap.add_argument("--views", default="", help="JSON: эргэн тойрны (turnaround) зургийн урд/ар/хажуу харагдацыг текстур руу тусгана")
 ap.add_argument("--debug-dir", default="", help="тусгалын тааруулгын шалгах зургуудыг энд хадгална")
 ap.add_argument("--remesh", type=float, default=0.0, help="voxel remesh хэмжээ (м), ж: 0.005 — цоорсон/толбот гадаргууг битүүлнэ (0 = үгүй)")
+ap.add_argument("--hand-detail", action="store_true", help="гар, нүүрийг багасгахгүй, текстурын нягтыг өсгөнө (гар ×2.5, нүүр ×1.6)")
 ap.add_argument("--no-rig", action="store_true", help="яс/ам/animation хийхгүй, зөвхөн текстуртай тор гаргана (Mixamo-д)")
 ap.add_argument("--fbx", default="", help="--no-rig үед FBX (текстур шигтгэсэн) мөн гаргана")
 ap.add_argument("--arms", action="store_true", help="гарын яс (мөр-тохой-бугуй-гар) нэмж, гар хөдөлгөсөн Idle/Talk/Wave animation хийнэ (A-байрлалтай загварт)")
@@ -90,10 +91,26 @@ if args.remesh > 0:
     sm = obj.modifiers.new("cs", "CORRECTIVE_SMOOTH"); sm.iterations = 4; sm.smooth_type = "LENGTH_WEIGHTED"
     bpy.ops.object.modifier_apply(modifier=sm.name)
     print(f"[trellis] voxel remesh {args.remesh} m -> {len(obj.data.vertices)} verts")
+def hand_tips(P):   # A-байрлалын хоёр гарын хурууны үзүүр = 0.55–1.25 м өндөрт хамгийн гадна цэгүүд
+    b = P[(P[:, 2] > 0.55) & (P[:, 2] < 1.25)]
+    return [b[np.argmax(b[:, 0])], b[np.argmin(b[:, 0])]] if len(b) else []
 nfaces = sum(len(p.vertices) - 2 for p in obj.data.polygons)
 if nfaces > args.faces:
     m = obj.modifiers.new("dec", "DECIMATE"); m.ratio = args.faces / nfaces; m.use_collapse_triangulate = True
+    if args.hand_detail:
+        # Гар (хуруу), нүүрийг багасгахгүй — бусад хэсгийг л багасгана (vertex group = багасгах хэсэг)
+        Vd = verts_np(obj); keep = np.zeros(len(Vd))
+        for tp in hand_tips(Vd): keep = np.maximum(keep, 1 - np.clip((np.linalg.norm(Vd - tp, axis=1) - 0.10) / 0.04, 0, 1))
+        face_zone = (Vd[:, 2] > 1.48) & (Vd[:, 2] < 1.72) & (np.abs(Vd[:, 0]) < 0.12) & (Vd[:, 1] < -0.03)
+        keep = np.maximum(keep, face_zone * 0.7)
+        vg = obj.vertex_groups.new(name="decimate")
+        for val in np.unique(np.round(1 - keep, 2)):
+            idx = np.where(np.round(1 - keep, 2) == val)[0].tolist()
+            if idx: vg.add(idx, float(val), "REPLACE")
+        m.vertex_group = "decimate"; m.vertex_group_factor = 1.0
+        print(f"[trellis] hand detail: {int((keep > 0.5).sum())} verts kept from decimation")
     bpy.ops.object.modifier_apply(modifier=m.name)
+    if "decimate" in obj.vertex_groups: obj.vertex_groups.remove(obj.vertex_groups["decimate"])
 print(f"[trellis] faces {nfaces} -> {sum(len(p.vertices) - 2 for p in obj.data.polygons)}")
 bpy.ops.object.shade_smooth()
 
@@ -108,6 +125,38 @@ if not obj.data.uv_layers or not has_base_tex(obj):
     bpy.ops.object.select_all(action="DESELECT"); obj.select_set(True); bpy.context.view_layer.objects.active = obj
     bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.004)
+    if args.hand_detail:
+        # Гар (×2.5), нүүр (×1.6)-д текстурын илүү олон пиксел: тэдгээрийг тусад нь задлаад UV-г томруулж, бүгдийг дахин багцална
+        bm = bmesh.from_edit_mesh(obj.data); uvl = bm.loops.layers.uv.active
+        Vd = np.array([v.co[:] for v in bm.verts]); tips = hand_tips(Vd)
+        def zone(f):
+            c = np.array(f.calc_center_median()[:])
+            if any(np.linalg.norm(c - tp) < 0.07 for tp in tips): return 2.5   # зөвхөн гар (ханцуйн ам биш — бие бүдгэрэхгүй)
+            if 1.48 < c[2] < 1.72 and abs(c[0]) < 0.10 and f.normal.y < -0.4: return 1.6
+            return 0.0
+        zs = {f.index: zone(f) for f in bm.faces}
+        def uv_area(f):
+            u = [l[uvl].uv for l in f.loops]
+            return abs(sum(u[i].x * u[(i + 1) % len(u)].y - u[(i + 1) % len(u)].x * u[i].y for i in range(len(u)))) / 2
+        dens0 = sum(uv_area(f) for f in bm.faces) / sum(f.calc_area() for f in bm.faces)   # бүх биеийн текстурын нягт
+        for k in (2.5, 1.6):
+            for f in bm.faces: f.select_set(zs[f.index] == k)
+            bmesh.update_edit_mesh(obj.data)
+            bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.004)   # сонгосныг тусад нь (0–1 дүүргэж) задална
+            bm = bmesh.from_edit_mesh(obj.data); uvl = bm.loops.layers.uv.active
+            sel = [f for f in bm.faces if f.select]
+            if sel:
+                # smart_project сонгосон хэсгийг бүтэн UV талбайд сунгадаг тул нягтыг биеийнхтэй тэнцүүлээд k дахин өсгөнө
+                dens = sum(uv_area(f) for f in sel) / max(sum(f.calc_area() for f in sel), 1e-9)
+                k_lin = k * math.sqrt(dens0 / max(dens, 1e-12))
+                cu = np.mean([l[uvl].uv[:] for f in sel for l in f.loops], axis=0)
+                for f in sel:
+                    for l in f.loops: l[uvl].uv = (cu[0] + (l[uvl].uv.x - cu[0]) * k_lin, cu[1] + (l[uvl].uv.y - cu[1]) * k_lin)
+            bmesh.update_edit_mesh(obj.data)
+            print(f"[trellis] hand detail: {len(sel)} faces get x{k:.0f} texture density")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.context.scene.tool_settings.use_uv_select_sync = True   # торын сонголт = UV сонголт (UV цонхгүй ажиллахад)
+        bpy.ops.uv.pack_islands(rotate=True, margin=0.003)
     bpy.ops.object.mode_set(mode="OBJECT")
     img0 = bpy.data.images.new("BaseColor", args.tex, args.tex)
     img0.pixels.foreach_set(np.tile(np.array([0.5, 0.5, 0.5, 1.0], np.float32), args.tex * args.tex))
@@ -232,6 +281,9 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
     tips = [band[np.argmax(band[:, 0])], band[np.argmin(band[:, 0])]] if len(band) else []
     near_hand = np.zeros(len(pts), bool)
     for tp in tips: near_hand |= np.linalg.norm(pts - tp, axis=1) < 0.13
+    hand_core = np.zeros(len(pts), bool)
+    for tp in tips: hand_core |= np.linalg.norm(pts - tp, axis=1) < cfg.get("hand_radius", 0.10)
+    print(f"[views] hand tips {[np.round(t, 2).tolist() for t in tips]}, core texels {int(hand_core.sum())} of {len(pts)}")
     bvh = BVHTree.FromObject(obj, bpy.context.evaluated_depsgraph_get())
 
     def sample(C, x, y):   # bilinear
@@ -317,6 +369,7 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         # толгойд (head_z-ээс дээш) хажуугийн зургийн профиль нүүр хацар дээр "хоёр дахь нүүр" болж буухгүйн тулд илүү хурц жин
         pw = np.where(pts[:, 2] > cfg.get("head_z", 99.0), vw.get("head_power", power), power)
         wt = np.clip(nrm @ vw["d"], 0, 1) ** pw
+        if cfg.get("hand_views") and vw["name"] not in cfg["hand_views"]: wt[hand_core] = 0   # гарыг зөвхөн (урд) зургаар — хажуугийн зурагт гар өөр газар
         if vw["zmin"] is not None: wt[pts[:, 2] < vw["zmin"]] = 0   # зөвхөн энэ өндрөөс дээш (ж: 3/4 зураг зөвхөн толгойд)
         if vw["hxf"] is not None:   # толгойд урагш харсан (нүүр, хацар) текселийг хажуугийн зургаар будахгүй
             wt[(pts[:, 2] > cfg.get("head_z", 99.0)) & (nrm @ (R @ np.array([0.0, -1.0, 0.0])) > vw["hxf"])] = 0
@@ -382,6 +435,21 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         keep = np.clip((0.16 - lum(old)) / 0.06, 0, 1) * np.clip((lum(new) - lum(old) - 0.12) / 0.1, 0, 1)
         base[iy, ix, :3] = new * (1 - keep[:, None]) + old * keep[:, None]
         print(f"[views] kept {int((keep > 0.5).sum())} dark texels (hat/shoes)")
+    hs = cfg.get("hand_sharpen", 0.0)
+    if hs > 0 and hand_core.any():
+        # Гарын бүсэд өнгийг арьс / дээл / хүрээ шугам гэсэн 3 бүлэгт ангилж, бүлгийн дундаж руу ойртуулна —
+        # бүдэг холимог (арьс+шар) арилж, хуруу дээлээс тод салж харагдана
+        hc = np.nonzero(hand_core)[0]; cols = base[iy[hc], ix[hc], :3].astype(np.float64); c255 = cols * 255
+        R_, G_, B_ = c255[:, 0], c255[:, 1], c255[:, 2]
+        is_skin = (B_ > 110) & (R_ - B_ > 25) & (R_ - B_ < 110) & (R_ > G_) & (G_ > B_) & (G_ - B_ > 18)
+        is_robe = (B_ < 100) & (R_ - B_ > 70) & (R_ >= G_)
+        if is_skin.sum() > 20 and is_robe.sum() > 20:
+            refs = np.stack([np.median(cols[is_skin], 0), np.median(cols[is_robe], 0), np.array([0.22, 0.15, 0.10])])
+            cls = np.argmin(((cols[:, None, :] - refs[None]) ** 2).sum(-1), 1)
+            lum = cols.mean(1, keepdims=True); rl = refs[cls].mean(1, keepdims=True)
+            target = np.clip(refs[cls] * (0.75 + 0.25 * lum / np.maximum(rl, 1e-3)), 0, 1)   # бага зэрэг сүүдэр хадгална
+            base[iy[hc], ix[hc], :3] = cols * (1 - hs) + target * hs
+            print(f"[views] hand sharpen: {len(hc)} texels -> skin {int((cls == 0).sum())}, robe {int((cls == 1).sum())}, line {int((cls == 2).sum())}")
     # арлуудын ирмэгээс гадагш хэдэн пиксел сунгана (нэхээс/залгаас, алсаас харахад mipmap-д харанхуй зураас гарахгүй)
     filled = cov.copy(); rgb = base[..., :3]
     for _ in range(12):

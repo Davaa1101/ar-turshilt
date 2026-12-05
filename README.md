@@ -112,9 +112,9 @@ node tools/make-ger.mjs
 3. **Яс, хөдөлгөөн:** [Mixamo](https://www.mixamo.com) (Adobe ID-тай үнэгүй) — FBX-ээ оруулж автоматаар яс суулгаад Idle/Talking/Greeting зэрэг хөдөлгөөнийг FBX-ээр татна.
 4. **Эсвэл бүтнээр нь энд (данс шаардахгүй) — одоогийн «Хөдөлгөөнт Ли Юань»** (`models/liyuan-anim.glb`):
    ```bash
-   "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup -P tools/blender/process_trellis.py -- --in liyuan_mv_00001_.glb --out models/liyuan-anim.glb --height 1.85 --remesh 0.005 --faces 50000 --tex 2048 --neck 1.46 --mouth-drop 0.273 --arms --views tools/blender/liyuan-charsheet.views.json
+   "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup -P tools/blender/process_trellis.py -- --in liyuan_mv_00001_.glb --out models/liyuan-anim.glb --height 1.85 --remesh 0.005 --faces 50000 --tex 2048 --hand-detail --neck 1.46 --mouth-drop 0.273 --arms --views tools/blender/liyuan-charsheet.views.json
    ```
-   Нүүрний тусдаа наалт хэрэггүй (2048 текстур + Hunyuan-ий цэвэр нүүр хангалттай). Гарын жин: Hand ясны нөлөө зөвхөн гарт (~6 см), хурууны үзүүр орчмын өнгийг далд гадаргуу (ханцуйн доторлогоо) руу тараахгүй. Зурагт гар биеийн хажууд унжсан ч загварт ханцуйн үзүүрт байдаг тул зургийн гарыг (арьсны өнгө + хүрээ шугам) загварын гараас хол дээлийн хэсэгт будахгүй — эс бөгөөс дээлийн хажууд «сүнс гар» гарна.
+   `--hand-detail`: гар, нүүрийг багасгахгүй; тэдгээрийг тусад нь UV задалж текстурын нягтыг биеийнхээс гар ×2.5, нүүр ×1.6 болгоно (smart_project сонгосныг бүтэн талбайд сунгадаг тул нягтыг тооцоолж тааруулна). JSON-ийн `hand_views` (гарыг зөвхөн урд зургаар), `hand_sharpen` (гарын бүсэд арьс/дээл/шугам гэсэн 3 өнгөнд ойртуулж хурууг дээлээс тод салгана). Нүүрний тусдаа наалт хэрэггүй (2048 текстур + Hunyuan-ий цэвэр нүүр хангалттай). Гарын жин: Hand ясны нөлөө зөвхөн гарт (~6 см), хурууны үзүүр орчмын өнгийг далд гадаргуу (ханцуйн доторлогоо) руу тараахгүй. Зурагт гар биеийн хажууд унжсан ч загварт ханцуйн үзүүрт байдаг тул зургийн гарыг (арьсны өнгө + хүрээ шугам) загварын гараас хол дээлийн хэсэгт будахгүй — эс бөгөөс дээлийн хажууд «сүнс гар» гарна.
 
 ## Зураг таних AR (marker)
 

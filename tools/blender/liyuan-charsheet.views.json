@@ -6,6 +6,9 @@
   "fallback": 0.03,
   "fallback_mode": "nearest",
   "head_z": 1.47,
+  "hand_views": ["front"],
+  "hand_radius": 0.10,
+  "hand_sharpen": 0.6,
   "bad_color": {"z_min": 1.5, "lum_min": 0.55, "sat_max": 0.12},
   "views": [
     {"name": "front", "rect": [30, 60, 445, 765], "dir": [0, -1, 0], "right": [1, 0, 0], "yaw_range": [0, 0], "reference": true},
