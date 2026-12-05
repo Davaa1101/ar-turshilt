@@ -166,40 +166,6 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         c, s = math.cos(a), math.sin(a); return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]])
 
     V = verts_np(obj)
-    vlist = []
-    for vw in cfg["views"]:
-        x0, y0, x1, y1 = vw["rect"]; C = S[y0:y1, x0:x1]; M = figure_mask(C)
-        rows = np.nonzero(M.any(1))[0]; top, bot = rows[0], rows[-1]
-        sc = (bot - top) / Hm                                                        # пиксел / метр
-        d0 = R @ np.array(vw["dir"], float); r0 = R @ np.array(vw["right"], float)    # TRELLIS-ийн оролтын зургийн хүрээнээс
-        # Дүрсний тойм (silhouette)-оор тааруулна: эргэлт (δ) × хэвтээ шилжилт × бага босоо шилжилт
-        h, w = M.shape; Md = M[::2, ::2]; best = (-1, 0, 0, 0)
-        # тоймоор эргэлтийг тодорхойлох нь сул (өргөн ханцуй) тул хайх мужийг JSON-оор хязгаарлана; FRONT = TRELLIS-ийн оролт -> 0
-        ya, yb = vw.get("yaw_range", [-12, 12])
-        for dl in np.radians(np.arange(ya, yb + 0.1, 1.5)):
-            r = rotz(r0, dl); uu = V @ r
-            col = ((uu - np.median(uu)) * sc + w / 2) / 2; row = (top + (Hm - V[:, 2]) * sc) / 2
-            Mm = np.zeros_like(Md); ok = (col >= 0) & (col < Md.shape[1] - 1) & (row >= 0) & (row < Md.shape[0] - 1)
-            Mm[row[ok].astype(int), col[ok].astype(int)] = True; Mm = erode(dilate(Mm, 2), 1)
-            for dx in range(-30, 31):
-                Ms = np.roll(Mm, dx, axis=1)
-                for dy in (-1, 0, 1):
-                    Mt = np.roll(Ms, dy, axis=0)
-                    iou = (Mt & Md).sum() / max(1, (Mt | Md).sum())
-                    if iou > best[0]: best = (iou, dl, dx, dy)
-        iou, dl, dx, dy = best
-        r = rotz(r0, dl); d = rotz(d0, dl); uu = V @ r
-        c0 = w / 2 - np.median(uu) * sc + 2 * dx; t0 = top + 2 * dy
-        print(f"[views] {vw['name']}: IoU {iou:.3f}, yaw {math.degrees(dl):+.0f} deg, {sc:.1f} px/m")
-        vlist.append(dict(name=vw["name"], head_power=vw.get("head_power", cfg.get("power", 4)), C=C, M=erode(M, 2), d=d, r=r, sc=sc, c0=c0, t0=t0, Mfull=M))
-        if debug_dir:
-            dbg = np.zeros((h, w, 4), np.float32); dbg[..., 3] = 1; dbg[..., 1] = M * 0.6
-            col = (V @ r) * sc + c0; row = t0 + (Hm - V[:, 2]) * sc
-            ok = (col >= 0) & (col < w) & (row >= 0) & (row < h)
-            dbg[row[ok].astype(int), col[ok].astype(int), 0] = 1
-            im = bpy.data.images.new("dbg_" + vw["name"], w, h); im.pixels.foreach_set(dbg[::-1].ravel())
-            im.filepath_raw = os.path.join(debug_dir, f"fit_{vw['name']}.png"); im.file_format = "PNG"; im.save()
-
     # Текселүүдийн 3D байрлал, нормаль (UV гурвалжнуудыг растерчилна)
     me = obj.data; me.calc_loop_triangles()
     nt = len(me.loop_triangles)
@@ -228,8 +194,80 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
     pts = P[iy, ix].astype(np.float64); nrm = NN[iy, ix].astype(np.float64)
     nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
     print(f"[views] {len(iy)} texels on {T}x{T}")
-
     bvh = BVHTree.FromObject(obj, bpy.context.evaluated_depsgraph_get())
+
+    def sample(C, x, y):   # bilinear
+        x0_, y0_ = np.floor(x).astype(int), np.floor(y).astype(int); fx, fy = (x - x0_)[:, None], (y - y0_)[:, None]
+        return C[y0_, x0_] * (1 - fx) * (1 - fy) + C[y0_, x0_ + 1] * fx * (1 - fy) + C[y0_ + 1, x0_] * (1 - fx) * fy + C[y0_ + 1, x0_ + 1] * fx * fy
+    def visible(idx, d):   # гадаргуугаас камер руу туяа — өөр юманд мөргөвөл далд
+        dv = Vector(d); org = pts[idx] + d * 0.004 + nrm[idx] * 0.001
+        return np.array([bvh.ray_cast(Vector(o), dv, 4.0)[0] is None for o in org], bool)
+    def project(p, sc, idx):
+        return (pts[idx] @ p["r"]) * sc + p["c0"], p["t0"] + (Hm - pts[idx, 2]) * sc
+
+    ref = None   # лавлах (FRONT) харагдацын өнгө: бусад харагдацын эргэлтийг өнгөөр тааруулахад
+    vlist = []
+    for vw in cfg["views"]:
+        x0, y0, x1, y1 = vw["rect"]; C = S[y0:y1, x0:x1]
+        if vw.get("mirror"): C = C[:, ::-1].copy()   # зурагт буруу тал руу харсан профайлыг толин тусгалаар нөгөө тал болгоно
+        M = figure_mask(C); Me = erode(M, 2)
+        rows = np.nonzero(M.any(1))[0]; top, bot = rows[0], rows[-1]
+        sc = (bot - top) / Hm                                                        # пиксел / метр
+        d0 = R @ np.array(vw["dir"], float); r0 = R @ np.array(vw["right"], float)    # TRELLIS-ийн оролтын зургийн хүрээнээс
+        # (1) Эргэлт бүрт дүрсний тоймоор (silhouette) хамгийн сайн хэвтээ/босоо шилжилт
+        h, w = M.shape; Md = M[::2, ::2]; cands = []
+        ya, yb = vw.get("yaw_range", [-12, 12])
+        for dl in np.radians(np.arange(ya, yb + 0.1, 1.5)):
+            r = rotz(r0, dl); uu = V @ r
+            col = ((uu - np.median(uu)) * sc + w / 2) / 2; row = (top + (Hm - V[:, 2]) * sc) / 2
+            Mm = np.zeros_like(Md); ok = (col >= 0) & (col < Md.shape[1] - 1) & (row >= 0) & (row < Md.shape[0] - 1)
+            Mm[row[ok].astype(int), col[ok].astype(int)] = True; Mm = erode(dilate(Mm, 2), 1)
+            best = (-1, dl, 0, 0)
+            for dx in range(-30, 31):
+                Ms = np.roll(Mm, dx, axis=1)
+                for dy in (-1, 0, 1):
+                    Mt = np.roll(Ms, dy, axis=0)
+                    iou = (Mt & Md).sum() / max(1, (Mt | Md).sum())
+                    if iou > best[0]: best = (iou, dl, dx, dy)
+            cands.append(best)
+        def params(cand, ddx=0):
+            iou, dl, dx, dy = cand; r = rotz(r0, dl); d = rotz(d0, dl)
+            return dict(iou=iou, dl=dl, r=r, d=d, c0=w / 2 - np.median(V @ r) * sc + 2 * dx + ddx, t0=top + 2 * dy)
+        if vw.get("fit") == "color" and ref is not None:
+            # (2) Тойм нь эргэлтийг сайн тодорхойлдоггүй (гарын байрлал зурагт өөр) тул FRONT-оор будагдсан
+            #     текселүүдийн өнгөтэй хамгийн сайн таарах эргэлт, шилжилтийг сонгоно (хээ, бүс хоёр дахин гарахгүй)
+            ri, rc = ref; trials = []
+            for cand in cands:
+                for ddx in (-4, -2, 0, 2, 4):
+                    p = params(cand, ddx)
+                    g = np.nonzero((nrm[ri] @ p["d"]) > 0.25)[0]
+                    col, row = project(p, sc, ri[g])
+                    k = (col >= 0) & (col < w - 1) & (row >= 0) & (row < h - 1); g, col, row = g[k], col[k], row[k]
+                    k = Me[row.round().astype(int), col.round().astype(int)]; g, col, row = g[k], col[k], row[k]
+                    err = np.abs(sample(C, col, row) - rc[g]).mean() if len(g) > 500 else 9.0
+                    trials.append((err, p))
+            err, p = min(trials, key=lambda t: t[0])
+            print(f"[views] {vw['name']}: colour fit err {err:.3f}")
+        else:
+            p = params(max(cands, key=lambda c: c[0]))
+        print(f"[views] {vw['name']}: IoU {p['iou']:.3f}, yaw {math.degrees(p['dl']):+.1f} deg, {sc:.1f} px/m")
+        vlist.append(dict(name=vw["name"], head_power=vw.get("head_power", cfg.get("power", 4)), hxf=vw.get("head_exclude_front"), zmin=vw.get("z_min"),
+                          C=C, M=Me, d=p["d"], r=p["r"], sc=sc, c0=p["c0"], t0=p["t0"], Mfull=M))
+        if vw.get("reference"):
+            g = np.nonzero(nrm @ p["d"] > 0.6)[0]
+            col, row = project(p, sc, g)
+            k = (col >= 0) & (col < w - 1) & (row >= 0) & (row < h - 1); g, col, row = g[k], col[k], row[k]
+            k = Me[row.round().astype(int), col.round().astype(int)]; g, col, row = g[k], col[k], row[k]
+            k = visible(g, p["d"]); ref = (g[k], sample(C, col[k], row[k]))
+        if debug_dir:
+            dbg = np.zeros((h, w, 4), np.float32); dbg[..., 3] = 1; dbg[..., 1] = M * 0.6
+            col = (V @ p["r"]) * sc + p["c0"]; row = p["t0"] + (Hm - V[:, 2]) * sc
+            ok = (col >= 0) & (col < w) & (row >= 0) & (row < h)
+            dbg[row[ok].astype(int), col[ok].astype(int), 0] = 1
+            im = bpy.data.images.new("dbg_" + vw["name"], w, h); im.pixels.foreach_set(dbg[::-1].ravel())
+            im.filepath_raw = os.path.join(debug_dir, f"fit_{vw['name']}.png"); im.file_format = "PNG"; im.save()
+
+
     power = cfg.get("power", 4); w0 = cfg.get("fallback", 0.03)
     acc = np.zeros((len(iy), 3)); wsum = np.zeros(len(iy))
     for vw in vlist:
@@ -237,6 +275,9 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         # толгойд (head_z-ээс дээш) хажуугийн зургийн профиль нүүр хацар дээр "хоёр дахь нүүр" болж буухгүйн тулд илүү хурц жин
         pw = np.where(pts[:, 2] > cfg.get("head_z", 99.0), vw.get("head_power", power), power)
         wt = np.clip(nrm @ vw["d"], 0, 1) ** pw
+        if vw["zmin"] is not None: wt[pts[:, 2] < vw["zmin"]] = 0   # зөвхөн энэ өндрөөс дээш (ж: 3/4 зураг зөвхөн толгойд)
+        if vw["hxf"] is not None:   # толгойд урагш харсан (нүүр, хацар) текселийг хажуугийн зургаар будахгүй
+            wt[(pts[:, 2] > cfg.get("head_z", 99.0)) & (nrm @ (R @ np.array([0.0, -1.0, 0.0])) > vw["hxf"])] = 0
         col = (pts @ vw["r"]) * vw["sc"] + vw["c0"]; row = vw["t0"] + (Hm - pts[:, 2]) * vw["sc"]
         ok = (wt > 1e-3) & (col >= 0) & (col < w - 1) & (row >= 0) & (row < h - 1)
         ok[ok] = M[row[ok].round().astype(int), col[ok].round().astype(int)]
@@ -250,23 +291,44 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         c = C[y0_, x0_] * (1 - fx) * (1 - fy) + C[y0_, x0_ + 1] * fx * (1 - fy) + C[y0_ + 1, x0_] * (1 - fx) * fy + C[y0_ + 1, x0_ + 1] * fx * fy
         acc[sel] += wt[sel, None] * c; wsum[sel] += wt[sel]
         print(f"[views] {vw['name']}: {len(sel)} texels painted ({vis.mean() * 100:.0f}% visible)")
-    # Зурагт харагдаагүй хэсгүүд (мөрний орой, ханцуйн дотор) TRELLIS-ийн өнгөтэй үлдэнэ — түүнийг зургийн өнгөнд
-    # ойртуулна: хоёулаа байгаа текселүүдээр сувгийн (R,G,B) харьцааг олж бүх текстурт хэрэглэнэ
-    sure = wsum > 0.3
-    gain = (acc[sure] / wsum[sure, None]).mean(0) / np.maximum(base[iy[sure], ix[sure], :3].mean(0), 1e-3)
-    gain = np.clip(gain, 0.7, 1.6)
-    base[..., :3] = np.clip(base[..., :3] * gain, 0, 1)
-    print(f"[views] TRELLIS colour gain to match drawings: R{gain[0]:.2f} G{gain[1]:.2f} B{gain[2]:.2f}")
-    old = base[iy, ix, :3]
-    new = (acc + w0 * old) / (wsum + w0)[:, None]
-    # Хар хэсгүүд (малгай, гутал) хар хэвээр: зураг, загварын хормой/хүрээ бага зэрэг зөрөхөд гутал дээр шар толбо гардаг
-    lum = lambda c: c @ np.array([0.2126, 0.7152, 0.0722])
-    keep = np.clip((0.16 - lum(old)) / 0.06, 0, 1) * np.clip((lum(new) - lum(old) - 0.12) / 0.1, 0, 1)
-    base[iy, ix, :3] = new * (1 - keep[:, None]) + old * keep[:, None]
-    print(f"[views] kept {int((keep > 0.5).sum())} dark texels (hat/shoes)")
-    # арлуудын ирмэгээс гадагш хэдэн пиксел сунгана (нэхээс/залгаас харагдахгүй)
+    if cfg.get("fallback_mode", "trellis") == "nearest":
+        # TRELLIS-ийн текстурт найдахгүй (заримдаа бүтэн хар гардаг): зурагт харагдаагүй тексел (мөрний орой, ханцуйн дотор,
+        # ул) 3D-д хамгийн ойр, зурагнаас будагдсан текселийн өнгийг авна
+        from mathutils.kdtree import KDTree
+        good = wsum > 0.05
+        pure = np.zeros_like(acc); pure[good] = acc[good] / wsum[good, None]
+        bc = cfg.get("bad_color")
+        if bc:   # толгойн хэсэгт (хүзүүвчээс дээш) дэвсгэр/ирмэгээс орсон цайвар саарал толбыг хөршөөр нь дахин будна
+            lum_ = pure.mean(1); sat_ = pure.max(1) - pure.min(1)
+            bad = good & (pts[:, 2] > bc["z_min"]) & (lum_ > bc["lum_min"]) & (sat_ < bc["sat_max"])
+            good &= ~bad; acc[bad] = 0; wsum[bad] = 0
+            print(f"[views] {int(bad.sum())} light-grey head texels refilled")
+        gi = np.nonzero(good)[0]
+        kd = KDTree(len(gi))
+        for j, i in enumerate(gi): kd.insert(pts[i], j)
+        kd.balance()
+        fill = pure.copy()
+        for i in np.nonzero(~good)[0]: fill[i] = pure[gi[kd.find(pts[i])[1]]]
+        base[iy, ix, :3] = (acc + w0 * fill) / (wsum + w0)[:, None]
+        print(f"[views] filled {int((~good).sum())} unseen texels from the nearest painted surface")
+    else:
+        # Зурагт харагдаагүй хэсгүүд (мөрний орой, ханцуйн дотор) TRELLIS-ийн өнгөтэй үлдэнэ — түүнийг зургийн өнгөнд
+        # ойртуулна: хоёулаа байгаа текселүүдээр сувгийн (R,G,B) харьцааг олж бүх текстурт хэрэглэнэ
+        sure = wsum > 0.3
+        gain = (acc[sure] / wsum[sure, None]).mean(0) / np.maximum(base[iy[sure], ix[sure], :3].mean(0), 1e-3)
+        gain = np.clip(gain, 0.7, 1.6)
+        base[..., :3] = np.clip(base[..., :3] * gain, 0, 1)
+        print(f"[views] TRELLIS colour gain to match drawings: R{gain[0]:.2f} G{gain[1]:.2f} B{gain[2]:.2f}")
+        old = base[iy, ix, :3]
+        new = (acc + w0 * old) / (wsum + w0)[:, None]
+        # Хар хэсгүүд (малгай, гутал) хар хэвээр: зураг, загварын хормой/хүрээ бага зэрэг зөрөхөд гутал дээр шар толбо гардаг
+        lum = lambda c: c @ np.array([0.2126, 0.7152, 0.0722])
+        keep = np.clip((0.16 - lum(old)) / 0.06, 0, 1) * np.clip((lum(new) - lum(old) - 0.12) / 0.1, 0, 1)
+        base[iy, ix, :3] = new * (1 - keep[:, None]) + old * keep[:, None]
+        print(f"[views] kept {int((keep > 0.5).sum())} dark texels (hat/shoes)")
+    # арлуудын ирмэгээс гадагш хэдэн пиксел сунгана (нэхээс/залгаас, алсаас харахад mipmap-д харанхуй зураас гарахгүй)
     filled = cov.copy(); rgb = base[..., :3]
-    for _ in range(4):
+    for _ in range(12):
         a = np.zeros_like(rgb); n = np.zeros((T, T))
         for sy, sx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             f = np.roll(filled, (sy, sx), (0, 1)); a += np.roll(rgb, (sy, sx), (0, 1)) * f[..., None]; n += f

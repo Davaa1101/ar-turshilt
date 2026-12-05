@@ -1,0 +1,18 @@
+{
+  "_comment": "tools/ref/tang-charsheet.jpg (1264x848) — дүрийн хуудасны харагдацуудыг загварын текстур руу тусгана. TRELLIS-ийн оролт = FRONT (урд -Y, дүрийн зүүн +X, дээш +Z). Хоёр профайл хоёулаа зүүн тийш харсан (дүрийн зүүн тал) тул RIGHT PROFILE-ыг толин тусгалаар (mirror) баруун тал болгоно; 3/4 харагдацыг мөн толин тусгалаар баруун урд тал болгоно. fit=color: эргэлтийг FRONT-ийн өнгөтэй тааруулж сонгоно.",
+  "image": "tools/ref/tang-charsheet.jpg",
+  "bg": [219, 219, 219],
+  "power": 4,
+  "fallback": 0.03,
+  "fallback_mode": "nearest",
+  "head_z": 1.47,
+  "bad_color": {"z_min": 1.5, "lum_min": 0.55, "sat_max": 0.12},
+  "views": [
+    {"name": "front", "rect": [30, 60, 445, 765], "dir": [0, -1, 0], "right": [1, 0, 0], "yaw_range": [0, 0], "reference": true},
+    {"name": "three_quarter", "rect": [398, 60, 628, 765], "dir": [0.7071, -0.7071, 0], "right": [0.7071, 0.7071, 0], "yaw_range": [-15, 15], "fit": "color", "z_min": 1.47, "head_power": 10, "head_exclude_front": 0.75},
+    {"name": "three_quarter_mirror", "rect": [398, 60, 628, 765], "mirror": true, "dir": [-0.7071, -0.7071, 0], "right": [0.7071, -0.7071, 0], "yaw_range": [-15, 15], "fit": "color", "z_min": 1.47, "head_power": 10, "head_exclude_front": 0.75},
+    {"name": "his_left", "rect": [628, 60, 800, 765], "dir": [1, 0, 0], "right": [0, 1, 0], "yaw_range": [-15, 15], "fit": "color", "head_power": 14, "head_exclude_front": 0.25},
+    {"name": "his_right", "rect": [800, 60, 975, 765], "mirror": true, "dir": [-1, 0, 0], "right": [0, -1, 0], "yaw_range": [-15, 15], "fit": "color", "head_power": 14, "head_exclude_front": 0.25},
+    {"name": "back", "rect": [955, 60, 1255, 765], "dir": [0, 1, 0], "right": [-1, 0, 0], "yaw_range": [0, 0]}
+  ]
+}

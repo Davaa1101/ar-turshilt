@@ -79,16 +79,18 @@ node tools/make-ger.mjs
 
 ## Зургаас 3D: TRELLIS.2 + Blender
 
-`?m=liyuan3d` («Ли Юань 3D») нь эргэн тойрны зургаас (turnaround: урд, ар, хоёр хажуу — `tools/ref/tang-turnaround.jpg`) автоматаар үүссэн бодит хэлбэртэй загвар.
+`?m=liyuan3d` («Ли Юань 3D») нь дүрийн хуудаснаас (character sheet: урд, 3/4, хоёр профайл, ар — `tools/ref/tang-charsheet.jpg`) автоматаар үүссэн бодит хэлбэртэй загвар.
 
-1. **TRELLIS.2 (ComfyUI, локал):** `D:\ComfyUI\ComfyUI_windows_portable\run_trellis_8gb.bat` -> http://127.0.0.1:8188 -> workflow **TRELLIS2_8GB** (албан ёсны «Pixal3D & TRELLIS.2» template-ээс Pixal3D/MoGe хэсгийг хасаж, 8 GB VRAM-д тааруулсан: нарийвчлал 1024, текстур 2048, 300k гурвалжин). Оролт = turnaround-ийн **FRONT** харагдац (2.5 дахин томруулсан) -> `ComfyUI/output/3d/*.glb`.
+1. **TRELLIS.2 (ComfyUI, локал):** `D:\ComfyUI\ComfyUI_windows_portable\run_trellis_8gb.bat` -> http://127.0.0.1:8188 -> workflow **TRELLIS2_8GB** (албан ёсны «Pixal3D & TRELLIS.2» template-ээс Pixal3D/MoGe хэсгийг хасаж, 8 GB VRAM-д тааруулсан: нарийвчлал 1024, текстур 2048, 300k гурвалжин). Оролт = хуудасны **FRONT** харагдац (дэвсгэр, хажуугийн жишээ зургуудыг цэвэрлэж, 2 дахин томруулсан) -> `ComfyUI/output/3d/*.glb`.
 2. **Blender (5.3):** гарсан GLB-г сайтад бэлдэнэ:
    ```bash
-   "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup -P tools/blender/process_trellis.py -- --in ComfyUI_00003.glb --out models/liyuan-real.glb --height 1.85 --faces 60000 --tex 1024 --neck 1.46 --views tools/blender/liyuan-turnaround.views.json --decals tools/blender/liyuan-turn.decals.json
+   "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup -P tools/blender/process_trellis.py -- --in ComfyUI_00004.glb --out models/liyuan-real.glb --height 1.85 --faces 60000 --tex 1024 --neck 1.46 --mouth-drop 0.273 --views tools/blender/liyuan-charsheet.views.json --decals tools/blender/liyuan-charsheet.decals.json
    ```
    Урд тийш эргүүлэх (мөрний шугамаар), өндөр 1.85 м, 300k -> 60k гурвалжин, металлаг 0, Root/Spine/Head араг яс, ярих үеийн «Mouth», Idle/Talk animation, WebP текстур (~4 MB).
-   **Олон талын тусгал (`--views`):** TRELLIS ганц зургаас ар, хажуугаа таамагладаг тул turnaround-ийн урд/ар/хоёр хажуу зургийг тус бүрийн чиглэлээс текстур руу тусгана: зураг бүрийн дүрсний тоймыг (silhouette) загварынхтай тааруулж (масштаб, шилжилт, бага эргэлт), гадаргуу тухайн тал руу хэр харж байгаагаар (n·d)^4 жинлэж холино, далд хэсгийг (ханцуйн ард) туяагаар шалгаж алгасна. Зурагт харагдаагүй хэсэг (мөрний орой) TRELLIS-ийн өнгөтэй үлдэх тул түүнийг зургийн өнгөнд автоматаар ойртуулна. Шалгах зураг: `--debug-dir`.
-   Нүүр: илүү тод `tools/ref/tang-sheet.jpg`-ийн нүүрийг ойрын хагасаар нь толин тусгалаар тэгш хэмтэй болгож наана (`"shape": "face"`): наалтыг гүний зураг болгон нүх, шовхыг нөхөж гөлгөршүүлнэ, ард нь байгаа TRELLIS-ийн гадаргууг устгаж, AO текстурыг хасна. (Өмнөх, нэг зургаас хийсэн хувилбарын тохиргоо: `tools/blender/liyuan-real.decals.json`.)
+   **Олон талын тусгал (`--views`):** TRELLIS ганц зургаас ар, хажуугаа таамагладаг тул хуудасны харагдац бүрийг өөрийн чиглэлээс текстур руу тусгана: масштаб/шилжилтийг дүрсний тоймоор (silhouette), эргэлтийг FRONT-ийн өнгөтэй тааруулж (`"fit": "color"`) олно; гадаргуу тухайн тал руу хэр харж байгаагаар (n·d)^4 жинлэж холино, далд хэсгийг (ханцуйн ард) туяагаар шалгаж алгасна. Буруу тал руу харсан профайл, 3/4 зургийг толин тусгалаар (`"mirror"`) нөгөө тал болгоно; 3/4 зургийг гарын байрлал өөр тул зөвхөн толгойд (`"z_min"`) хэрэглэнэ. Толгойд хажуугийн зургийн профиль нүүр хацар дээр «хоёр дахь нүүр» болохоос сэргийлж хурц жин (`head_power`), урагш харсан текселийг хасна (`head_exclude_front`).
+   Зурагт харагдаагүй хэсэг (мөрний орой, ханцуйн дотор, ул): `"fallback_mode": "nearest"` — 3D-д хамгийн ойр будагдсан гадаргуугийн өнгийг авна (TRELLIS-ийн текстур заримдаа бүтэн хар гардаг). Шалгах зураг: `--debug-dir`.
+   Нүүр: текстурын атлас нүүрэнд цөөн пиксел өгдөг тул хуудасны FRONT нүүрийг тусдаа наалт болгоно (`"shape": "face"`, толин тусгалаар тэгш хэмтэй): наалтыг гүний зураг болгон нүх, шовхыг нөхөж гөлгөршүүлнэ, ард нь байгаа TRELLIS-ийн гадаргууг устгаж, AO текстурыг хасна.
+   Өмнөх хувилбаруудын тохиргоо: turnaround (`liyuan-turnaround.views.json` + `liyuan-turn.decals.json`), нэг зураг (`liyuan-real.decals.json`).
    Шалгах: `blender -b --factory-startup -P tools/blender/render_views.py -- --in models/liyuan-real.glb --out views.png` (урд/зүүн/ар/баруун).
 3. `index.html`-ийн `MODELS`-д нэмнэ. Араг ястай загварыг `SkeletonUtils.clone`-оор хуулдаг.
 

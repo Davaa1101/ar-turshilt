@@ -1,0 +1,20 @@
+{
+  "_comment": "tools/ref/tang-charsheet.jpg-ийн FRONT нүүрийг (ижил хэв маяг) тусдаа наалт болгоно — текстурын атлас нүүрэнд цөөн пиксел өгдөг тул бүдэг гардаг. FRONT: орой y=77, 362.7 px/м -> нүд y=148 => 1.654 м, хамрын гол x=237.",
+  "image": "tools/ref/tang-charsheet.jpg",
+  "decals": [
+    {
+      "name": "Nuur",
+      "shape": "face",
+      "noseX": 237,
+      "eyeY": 148,
+      "eyeZ": 1.654,
+      "scale": 0.002757,
+      "sx": 1.0,
+      "halfWidth": 0.085,
+      "z": [1.52, 1.70],
+      "mask": {"rx": 0.075, "cz": 1.612, "rz": 0.085},
+      "offset": 0.006,
+      "grid": 72
+    }
+  ]
+}
