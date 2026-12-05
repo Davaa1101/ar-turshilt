@@ -30,6 +30,9 @@ ap.add_argument("--tex-gain", type=float, default=1.0, help="суурь өнгө
 ap.add_argument("--tex-sat", type=float, default=1.0, help="суурь өнгөний ханалт")
 ap.add_argument("--views", default="", help="JSON: эргэн тойрны (turnaround) зургийн урд/ар/хажуу харагдацыг текстур руу тусгана")
 ap.add_argument("--debug-dir", default="", help="тусгалын тааруулгын шалгах зургуудыг энд хадгална")
+ap.add_argument("--remesh", type=float, default=0.0, help="voxel remesh хэмжээ (м), ж: 0.005 — цоорсон/толбот гадаргууг битүүлнэ (0 = үгүй)")
+ap.add_argument("--no-rig", action="store_true", help="яс/ам/animation хийхгүй, зөвхөн текстуртай тор гаргана (Mixamo-д)")
+ap.add_argument("--fbx", default="", help="--no-rig үед FBX (текстур шигтгэсэн) мөн гаргана")
 ap.add_argument("--arms", action="store_true", help="гарын яс (мөр-тохой-бугуй-гар) нэмж, гар хөдөлгөсөн Idle/Talk/Wave animation хийнэ (A-байрлалтай загварт)")
 args = ap.parse_args(argv)
 
@@ -79,12 +82,41 @@ set_verts(obj, V)
 Hm = args.height
 
 # --- 3. Гурвалжны тоог багасгах
+if args.remesh > 0:
+    # Hunyuan3D-ийн "surface net" гадаргууд жижиг цооролт (цэгэн толбо) гардаг — нарийн voxel remesh-ээр битүүлнэ
+    bpy.ops.object.select_all(action="DESELECT"); obj.select_set(True); bpy.context.view_layer.objects.active = obj
+    rmm = obj.modifiers.new("vox", "REMESH"); rmm.mode = "VOXEL"; rmm.voxel_size = args.remesh
+    bpy.ops.object.modifier_apply(modifier=rmm.name)
+    sm = obj.modifiers.new("cs", "CORRECTIVE_SMOOTH"); sm.iterations = 4; sm.smooth_type = "LENGTH_WEIGHTED"
+    bpy.ops.object.modifier_apply(modifier=sm.name)
+    print(f"[trellis] voxel remesh {args.remesh} m -> {len(obj.data.vertices)} verts")
 nfaces = sum(len(p.vertices) - 2 for p in obj.data.polygons)
 if nfaces > args.faces:
     m = obj.modifiers.new("dec", "DECIMATE"); m.ratio = args.faces / nfaces; m.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier=m.name)
 print(f"[trellis] faces {nfaces} -> {sum(len(p.vertices) - 2 for p in obj.data.polygons)}")
 bpy.ops.object.shade_smooth()
+
+def has_base_tex(o):
+    for mat in o.data.materials:
+        if mat and mat.use_nodes:
+            b = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if b and b.inputs["Base Color"].links and b.inputs["Base Color"].links[0].from_node.type == "TEX_IMAGE": return True
+    return False
+if not obj.data.uv_layers or not has_base_tex(obj):
+    # Текстургүй тор (ж: Hunyuan3D-2mv зөвхөн хэлбэр гаргадаг): UV задлаад хоосон текстур үүсгэнэ — өнгийг --views зурагнаас буулгана
+    bpy.ops.object.select_all(action="DESELECT"); obj.select_set(True); bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.004)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    img0 = bpy.data.images.new("BaseColor", args.tex, args.tex)
+    img0.pixels.foreach_set(np.tile(np.array([0.5, 0.5, 0.5, 1.0], np.float32), args.tex * args.tex))
+    mat0 = bpy.data.materials.new("Body"); mat0.use_nodes = True
+    b0 = next(n for n in mat0.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    t0n = mat0.node_tree.nodes.new("ShaderNodeTexImage"); t0n.image = img0
+    mat0.node_tree.links.new(t0n.outputs["Color"], b0.inputs["Base Color"])
+    obj.data.materials.clear(); obj.data.materials.append(mat0)
+    print(f"[trellis] untextured mesh: smart UV unwrap + blank {args.tex}px texture")
 
 # Материал: металлаг 0, гөлгөр байдал дунд, текстурыг багасгана
 for mat in obj.data.materials:
@@ -343,6 +375,23 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
 
 if args.views:
     project_views(obj, R, args.views, Hm, args.debug_dir)
+
+if args.no_rig:
+    # Зөвхөн текстуртай тор (яс, ам, animation-гүй) — Mixamo зэрэг автомат яс суулгагчид оруулахад
+    import os
+    tex_nodes = [n for m in obj.data.materials if m and m.use_nodes for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image]
+    for n in tex_nodes:   # FBX текстурыг файлаас авдаг тул PNG болгон хадгална
+        p = os.path.splitext(os.path.abspath(args.out))[0] + f"_{n.image.name}.png"
+        n.image.filepath_raw = p; n.image.file_format = "PNG"; n.image.save()
+    bpy.ops.object.select_all(action="DESELECT"); obj.select_set(True); bpy.context.view_layer.objects.active = obj
+    bpy.ops.export_scene.gltf(filepath=args.out, export_format="GLB", use_selection=True, export_image_format="WEBP",
+                              export_image_quality=85, export_animations=False, export_yup=True)
+    if args.fbx:
+        bpy.ops.export_scene.fbx(filepath=os.path.abspath(args.fbx), use_selection=True, path_mode="COPY", embed_textures=True,
+                                 mesh_smooth_type="FACE", add_leaf_bones=False)
+        print(f"[trellis] wrote {args.fbx}")
+    print(f"[trellis] wrote {args.out} (mesh only)")
+    sys.exit(0)
 
 # --- 4. Араг яс: Root (шал) -> Spine (ташаа -> хүзүү) -> Head (хүзүү -> орой)
 V = verts_np(obj)

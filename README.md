@@ -101,6 +101,16 @@ node tools/make-ger.mjs
    `--arms`: мөр-тохой-бугуй-гарын яс (A-байрлалын хурууны үзүүрээс олно). Жин: битүү болгосон хуулбарын цэг бүр дотроосоо харагдах хамгийн ойр ясанд очно (Blender-ийн bone heat TRELLIS-ийн торон дээр бүтэлгүйтдэг), гадаргуу ба 3D орон зайгаар гөлгөршүүлнэ (ханцуйн нугалаа урагдахгүй), ханцуйн унжсан доод хэсэг бугалгыг дагана (гар өргөхөд ханцуй унжсан хэвээр), толгой зөвхөн Head ястай. Animation: **Wave** (нэг удаа: баруун гараа өргөн мэндэлж бага зэрэг бөхийх), **Idle** (амьсгал, жин шилжүүлэх, гар савлах), **Talk** (толгой дохих, баруун гараар тайлбарлах). Жинг шалгах: `tools/blender/render_weights.py` (улаан = баруун гар, ногоон = зүүн гар).
 3. `index.html`-ийн `MODELS`-д нэмнэ. Араг ястай загварыг `SkeletonUtils.clone`-оор хуулдаг.
 
+### Үнэгүй, илүү сайн зам: Hunyuan3D-2mv (4 харагдац) + Mixamo
+
+1. **Хэлбэр:** ComfyUI-ийн «Hunyuan3D 2.0 MV» template (`hunyuan3d-dit-v2-mv_fp16.safetensors`, 4.9 GB, `models/checkpoints`). Template нь зөвхөн урд/арыг холбодог тул зүүн/баруун `CLIPVisionEncode`-ийг `Hunyuan3Dv2ConditioningMultiView`-ийн `left`/`right`-д нэмж холбоно. Оролт: `tools/ref/meshy/1_front, 2_left, 3_back, 4_right` (цагаан дэвсгэр дээр). `left` = дүрийн зүүн тал (нүүр нь зурагт зүүн тийш) — сольж үзэхэд гадаргуу илүү толботой гарсан. 8 GB VRAM-д ~3 мин; 16 GB RAM-д хоёр дахь ажлыг ComfyUI-г дахин эхлүүлж байж ажиллуулна.
+2. **Текстур, Mixamo-д оруулах файл:**
+   ```bash
+   "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup -P tools/blender/process_trellis.py -- --in liyuan_mv_00001_.glb --out liyuan_mixamo.glb --fbx liyuan_mixamo.fbx --height 1.85 --remesh 0.005 --faces 50000 --tex 2048 --no-rig --views tools/blender/liyuan-charsheet.views.json
+   ```
+   `--remesh 0.005`: Hunyuan-ий "surface net" гадаргуун цэгэн цооролтыг битүүлнэ. Текстургүй торыг автоматаар UV задалж, өнгийг зурагнаас буулгана (`fallback_mode: nearest`). `--no-rig --fbx`: ясгүй, текстур шигтгэсэн FBX.
+3. **Яс, хөдөлгөөн:** [Mixamo](https://www.mixamo.com) (Adobe ID-тай үнэгүй) — FBX-ээ оруулж автоматаар яс суулгаад Idle/Talking/Greeting зэрэг хөдөлгөөнийг FBX-ээр татна.
+
 ## Зураг таних AR (marker)
 
 `marker.html` нь [MindAR](https://github.com/hiukim/mind-ar-js) 1.2.5-аар хөрөг зургийг таньж, дээр нь хаан ширээн дээр суусан Ли Юанийг байрлуулна.
