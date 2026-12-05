@@ -94,7 +94,7 @@ node tools/make-ger.mjs
    Хамгийн анхны, нэг зургаас хийсэн хувилбарын тохиргоо: `liyuan-real.decals.json`.
    Шалгах: `blender -b --factory-startup -P tools/blender/render_views.py -- --in models/liyuan-real.glb --out views.png` (урд/зүүн/ар/баруун).
 
-   **Хөдөлгөөнт Ли Юань** (`?m=liyuananim`, `models/liyuan-anim.glb`): дүрийн хуудасны FRONT-оор TRELLIS-ийг шинэ seed-ээр дахин ажиллуулж (`ComfyUI_00005.glb`), `--arms`-аар гарын ястай болгосон:
+   **Хөдөлгөөнт Ли Юань — өмнөх TRELLIS хувилбар** (одоогийнх нь доорх Hunyuan3D-2mv хувилбар): дүрийн хуудасны FRONT-оор TRELLIS-ийг шинэ seed-ээр дахин ажиллуулж (`ComfyUI_00005.glb`), `--arms`-аар гарын ястай болгосон:
    ```bash
    "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup -P tools/blender/process_trellis.py -- --in ComfyUI_00005.glb --out models/liyuan-anim.glb --height 1.85 --faces 60000 --tex 1024 --neck 1.46 --mouth-drop 0.273 --arms --views tools/blender/liyuan-charsheet.views.json --decals tools/blender/liyuan-charsheet.decals.json
    ```
@@ -110,6 +110,11 @@ node tools/make-ger.mjs
    ```
    `--remesh 0.005`: Hunyuan-ий "surface net" гадаргуун цэгэн цооролтыг битүүлнэ. Текстургүй торыг автоматаар UV задалж, өнгийг зурагнаас буулгана (`fallback_mode: nearest`). `--no-rig --fbx`: ясгүй, текстур шигтгэсэн FBX.
 3. **Яс, хөдөлгөөн:** [Mixamo](https://www.mixamo.com) (Adobe ID-тай үнэгүй) — FBX-ээ оруулж автоматаар яс суулгаад Idle/Talking/Greeting зэрэг хөдөлгөөнийг FBX-ээр татна.
+4. **Эсвэл бүтнээр нь энд (данс шаардахгүй) — одоогийн «Хөдөлгөөнт Ли Юань»** (`models/liyuan-anim.glb`):
+   ```bash
+   "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup -P tools/blender/process_trellis.py -- --in liyuan_mv_00001_.glb --out models/liyuan-anim.glb --height 1.85 --remesh 0.005 --faces 50000 --tex 2048 --neck 1.46 --mouth-drop 0.273 --arms --views tools/blender/liyuan-charsheet.views.json
+   ```
+   Нүүрний тусдаа наалт хэрэггүй (2048 текстур + Hunyuan-ий цэвэр нүүр хангалттай). Гарын жин: Hand ясны нөлөө зөвхөн гарт (~6 см), хурууны үзүүр орчмын өнгийг далд гадаргуу (ханцуйн доторлогоо) руу тараахгүй.
 
 ## Зураг таних AR (marker)
 

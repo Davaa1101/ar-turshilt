@@ -336,12 +336,24 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
             bad = good & (pts[:, 2] > bc["z_min"]) & (lum_ > bc["lum_min"]) & (sat_ < bc["sat_max"])
             good &= ~bad; acc[bad] = 0; wsum[bad] = 0
             print(f"[views] {int(bad.sum())} light-grey head texels refilled")
-        gi = np.nonzero(good)[0]
+        # Гарын (A-байрлалын хурууны үзүүр орчмын) өнгийг далд гадаргуу руу (ханцуйн доторлогоо, гарын ард) тараахгүй —
+        # эс бөгөөс гар өргөхөд ханцуйн дотор арьсан толбо гарч ирнэ
+        band = pts[(pts[:, 2] > 0.55) & (pts[:, 2] < 1.25)]
+        tips = [band[np.argmax(band[:, 0])], band[np.argmin(band[:, 0])]] if len(band) else []
+        near_hand = np.zeros(len(pts), bool)
+        for tp in tips: near_hand |= np.linalg.norm(pts - tp, axis=1) < 0.13
+        src_ok = good & ~near_hand
+        print(f"[views] {int((good & near_hand).sum())} hand texels excluded as fill source")
+        gi = np.nonzero(src_ok)[0]
         kd = KDTree(len(gi))
         for j, i in enumerate(gi): kd.insert(pts[i], j)
         kd.balance()
+        ga = np.nonzero(good)[0]; kda = KDTree(len(ga))   # гарын далд хэсэг (алганы ар гэх мэт) гарынхаа өнгийг авна
+        for j, i in enumerate(ga): kda.insert(pts[i], j)
+        kda.balance()
         fill = pure.copy()
-        for i in np.nonzero(~good)[0]: fill[i] = pure[gi[kd.find(pts[i])[1]]]
+        for i in np.nonzero(~good)[0]:
+            fill[i] = pure[ga[kda.find(pts[i])[1]]] if near_hand[i] else pure[gi[kd.find(pts[i])[1]]]
         base[iy, ix, :3] = (acc + w0 * fill) / (wsum + w0)[:, None]
         print(f"[views] filled {int((~good).sum())} unseen texels from the nearest painted surface")
     else:
@@ -495,6 +507,14 @@ if ARM_BONES:
         AW = AW2
     # Ханцуйн унжсан доод хэсэг (шуунаас доош) шуу/гарыг дагаж "самбар" шиг урагш эргэхгүй, бугалга (UpperArm)-ыг
     # дагаж унжсан хэвээр байна: шуу/гарын жингийн ихэнхийг бугалга руу шилжүүлнэ
+    for tag in ("L", "R"):
+        # Hand ясны нөлөөг жинхэнэ гарт (бугуй-хурууны үзүүрээс ~6 см дотор) хязгаарлана: ойрхон ханцуйн даавуу
+        # гар даллахад "хавтас" шиг эргэхгүй, шууг дагана
+        ih_, if_ = ARM_BONES.index(f"Hand.{tag}"), ARM_BONES.index(f"ForeArm.{tag}")
+        bh = rig.data.bones[f"Hand.{tag}"]; hh, ht = np.array(bh.head_local[:]), np.array(bh.tail_local[:])
+        sg = ht - hh; tq = np.clip(((V - hh) @ sg) / (sg @ sg), 0, 1); dh = np.linalg.norm(V - (hh + tq[:, None] * sg), axis=1)
+        keep = 1 - smooth(0.05, 0.09, dh)
+        AW[:, if_] += AW[:, ih_] * (1 - keep); AW[:, ih_] *= keep
     for tag in ("L", "R"):
         iu, i_f, ih = (ARM_BONES.index(f"{b}.{tag}") for b in ("UpperArm", "ForeArm", "Hand"))
         bf = rig.data.bones[f"ForeArm.{tag}"]; h0, t0_ = np.array(bf.head_local[:]), np.array(bf.tail_local[:])

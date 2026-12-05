@@ -38,6 +38,8 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f9a, 2.2));
 const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(2, 4, 3); scene.add(sun);
 const gltf = await new GLTFLoader().loadAsync(`../models/${q.get('m') || 'chinggis'}.glb?v=${Date.now()}`);
 const root = gltf.scene; root.rotation.y = yaw; scene.add(root);
+// араг ястай торын хүрээг ясыг амрах байрлалд нь шинэчилсний дараа тооцно (эс бөгөөс хүрээ буруу, малгай тайрагдана)
+root.updateMatrixWorld(true); root.traverse((o) => { if (o.isSkinnedMesh) { o.skeleton.update(); o.boundingBox = null; o.boundingSphere = null; } });
 const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
 const cam = new THREE.PerspectiveCamera(35, W / H, 0.01, 50);
 const zoom = Number(q.get('zoom') || 1); // zoom=4&fy=0.85 -> нүүр ойроос (fy = өндрийн хэдэн хувьд төвлөрөх)
