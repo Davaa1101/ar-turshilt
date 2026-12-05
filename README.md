@@ -77,6 +77,19 @@ node tools/make-ger.mjs
 - Видеоны хадмал эвдэрсэн (бүтэн хугацаанд «б ь е л л») тул `lessons/scholar.json`-д текстийг гараар бичнэ.
 - `node tools/make-scholar.mjs` -> `models/scholar.glb`. Нийтлэг хэрэгсэл: `tools/figure-kit.mjs`.
 
+## Зургаас 3D: TRELLIS.2 + Blender
+
+`?m=liyuan3d` («Ли Юань 3D») нь дүрийн загвар зургийн хуудаснаас (`tools/ref/tang-sheet.jpg`) автоматаар үүссэн бодит хэлбэртэй загвар.
+
+1. **TRELLIS.2 (ComfyUI, локал):** `D:ComfyUIComfyUI_windows_portableun_trellis_8gb.bat` -> http://127.0.0.1:8188 -> workflow **TRELLIS2_8GB** (албан ёсны «Pixal3D & TRELLIS.2» template-ээс Pixal3D/MoGe хэсгийг хасаж, 8 GB VRAM-д тааруулсан: нарийвчлал 1024, текстур 2048, 300k гурвалжин). Зургаа LoadImage-д сонгоод Run -> `ComfyUI/output/3d/*.glb`.
+2. **Blender (5.3):** гарсан GLB-г сайтад бэлдэнэ:
+   ```bash
+   "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup -P tools/blender/process_trellis.py -- --in ComfyUI_00002.glb --out models/liyuan-real.glb --height 1.85 --faces 40000 --tex 1024 --neck 1.46 --decals tools/blender/liyuan-real.decals.json --tex-gain 1.12 --tex-sat 1.15
+   ```
+   Урд тийш эргүүлэх (мөрний шугамаар), өндөр 1.85 м, 300k -> 40k гурвалжин, металлаг 0, Root/Spine/Head араг яс, ярих үеийн «Mouth», Idle/Talk animation, WebP текстур (25 MB -> 3.3 MB).
+   TRELLIS нарийн хээг бүдэг гаргадаг тул лавлагаа зургийн хурц хээ, бүсийг `--decals` JSON-оор урдаас нь наана.
+3. `index.html`-ийн `MODELS`-д нэмнэ. Араг ястай загварыг `SkeletonUtils.clone`-оор хуулдаг.
+
 ## Зураг таних AR (marker)
 
 `marker.html` нь [MindAR](https://github.com/hiukim/mind-ar-js) 1.2.5-аар хөрөг зургийг таньж, дээр нь хаан ширээн дээр суусан Ли Юанийг байрлуулна.
