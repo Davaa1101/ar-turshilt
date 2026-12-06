@@ -301,6 +301,26 @@ export class Narrator {
     return Math.min(1, syll * phrase * 1.1);
   }
 
+  // ---------- Дагалдах үзүүлэнд (газрын зураг): одоогийн segment ба өгүүлбэр ----------
+  // started = хичээл нэг ч удаа эхэлсэн эсэх. Segment бүр тусдаа бичлэгтэй (s.audio) үед өгүүлбэрийн хугацаа
+  // мэдэгдэхгүй тул бичлэгийн явцыг өгүүлбэрийн үсгийн тоогоор хувааж тооцно.
+  cue() {
+    const L = this.lesson;
+    if (!L) return null;
+    const n = L.segments.length, seg = Math.min(this.seg, n - 1), s = L.segments[seg];
+    const started = this.playing || this.seg > 0 || this.part > 0;
+    if (this.seg >= n) return { seg, sentence: s.sentences.length - 1, started };
+    const h = this._headOff(s);
+    if (this.mode === 'audio' && !this._hasClip(s) && this._audio && this._audio.duration > 0) {
+      const f = this._audio.currentTime / this._audio.duration;
+      const lens = s.parts.map((p) => p.length + 8), tot = lens.reduce((a, b) => a + b, 0);
+      let acc = 0, i = 0;
+      while (i < lens.length - 1 && (acc + lens[i]) / tot <= f) acc += lens[i++];
+      return { seg, sentence: Math.max(0, i - h), started };
+    }
+    return { seg, sentence: Math.max(0, this.part - h), started };
+  }
+
   // ---------- UI-д зориулсан төлөв ----------
   state() {
     const L = this.lesson;

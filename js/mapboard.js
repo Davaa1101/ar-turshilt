@@ -1,0 +1,282 @@
+// Дүрийн ард гарах газрын зургийн самбар: хоёр тулгуур дээр өлгөсөн хуйлмал зураг.
+// Хичээл эхлэхэд зураг дээрээс доош задарна; ярианы өгүүлбэр бүрт "зураг авалт" (shot) солигдоно:
+// томруулах/шилжих, бүс гэрэлтүүлэх, хот анивчуулах, сум, зам зурах, шошго, оны туг.
+//
+// lesson.map   — зураг, самбарын хэмжээ, цэг, сум, зам, шошго, бүс (газрын зургийн пикселээр, дээд зүүн булангаас)
+// segment.shots[i] — тухайн segment-ийн i-р өгүүлбэрийг уншиж байхад харагдах бүрэн төлөв:
+//   view: [x, y, zoom] | "full"   anchor цэг ба томруулга (1 = бүтэн зураг)
+//   follow: "silk"                тухайн замыг зурах явцад харагдацыг дагуулна
+//   glow / dim: ["green"]         бүсийг гэрэлтүүлэх / бүдгэрүүлэх (саарал)
+//   rings / pulse: ["changan"]    хотын тойрог анивчих / долгион
+//   arrows / routes / labels: ["north", "india@1.5"]   @секунд = хоцролт
+//   banner: "618 он — ..."        дээд талын оны туг
+import * as THREE from 'three';
+
+const CW = 1280;          // canvas-ийн өргөн (px)
+const FOCUS_Y = 0.45;     // томруулахад anchor цэг самбарын голоос бага зэрэг дээр
+const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const RULES = {
+  // ногоон (Тан улсын үндсэн нутаг) ба хүрэн ягаан (эзэлсэн нутаг) будгийг өнгөөр нь ялгана
+  green: (r, g, b) => g > r + 6 && g > b + 45 && g > 100,
+  purple: (r, g, b) => r > g + 25 && b > g && r > 70 && r < 215,
+};
+const loadImage = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+
+export class MapBoard {
+  constructor() {
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = CW; this.canvas.height = Math.round(CW * 0.617);
+    this.ctx = this.canvas.getContext('2d');
+    this.tex = new THREE.CanvasTexture(this.canvas);
+    this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.tex.anisotropy = 4;
+    this.rigs = new Set();
+    this.cfg = null;
+    this.k = 0;            // хуйлмал задарсан хэмжээ 0..1
+    this.open = false;
+    this.els = new Map();  // одоо харагдаж буй элементүүд
+    this.shotKey = null;
+    this._drawn = 0;
+  }
+
+  async load(cfg) {
+    if (this.cfg === cfg) return;
+    this.cfg = cfg;
+    this.img = await loadImage(cfg.image);
+    this.IW = this.img.naturalWidth; this.IH = this.img.naturalHeight;
+    this.canvas.height = Math.round(CW * this.IH / this.IW);
+    this.regions = {};
+    for (const [name, r] of Object.entries(cfg.regions || {})) this.regions[name] = this._regionMask(r);
+    const b = cfg.board || {};
+    this.W = b.width || 2.2; this.H = this.W * this.IH / this.IW; this.top = b.top ?? 2.25; this.z = b.z ?? -0.45; this.bx = b.x ?? 0;
+    this.cur = { x: this.IW / 2, y: this.IH / 2, z: 1 }; this.target = { ...this.cur };
+    this.els.clear(); this.shotKey = null; this.follow = null; this.k = 0; this.open = false;
+    this.draw(performance.now() / 1000, true);
+  }
+
+  // Бүсийн маск (тухайн өнгөөр будсан) ба зөөлөн гэрэл (бүдгэрүүлсэн, 1/4 хэмжээ)
+  _regionMask(r) {
+    const c = document.createElement('canvas'); c.width = this.IW; c.height = this.IH;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(this.img, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height), p = d.data, test = RULES[r.rule], [cr, cg, cb] = hexRgb(r.color);
+    for (let i = 0; i < p.length; i += 4) {
+      const on = test(p[i], p[i + 1], p[i + 2]);
+      p[i] = cr; p[i + 1] = cg; p[i + 2] = cb; p[i + 3] = on ? 255 : 0;
+    }
+    x.putImageData(d, 0, 0);
+    const g = document.createElement('canvas'); g.width = Math.round(c.width / 4); g.height = Math.round(c.height / 4);
+    const gx = g.getContext('2d'); gx.filter = 'blur(5px)'; gx.drawImage(c, 0, 0, g.width, g.height);
+    return { mask: c, glow: g };
+  }
+
+  // ---------- 3D самбар ----------
+  createRig() {
+    const { W, H, top } = this, z = 0;
+    const g = new THREE.Group(); g.name = 'MapBoard'; g.position.set(this.bx, 0, this.z);   // дүрээс баруун тийш (x), хойш (z)
+    const lac = new THREE.MeshStandardMaterial({ color: 0x7a1e14, roughness: 0.45, metalness: 0.05 });   // улаан лак
+    const wood = new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.6 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xd4a843, roughness: 0.3, metalness: 0.7 });
+    const silk = new THREE.MeshStandardMaterial({ color: 0x1f3557, roughness: 0.85, side: THREE.DoubleSide });
+    const px = W / 2 + 0.14, ph = top + 0.22;
+    for (const s of [-1, 1]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, ph, 16), lac); pole.position.set(s * px, ph / 2, z);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.55), lac); foot.position.set(s * px, 0.025, z);
+      const fin = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 12), gold); fin.position.set(s * px, ph + 0.03, z);
+      g.add(pole, foot, fin);
+    }
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 2 * px, 12), lac);
+    bar.rotation.z = Math.PI / 2; bar.position.set(0, top + 0.16, z); g.add(bar);
+    for (const s of [-0.35, 0.35]) {
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.16, 6), gold); cord.position.set(s * W, top + 0.08, z); g.add(cord);
+    }
+    const rod = () => {
+      const r = new THREE.Group();
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, W + 0.1, 16), wood); c.rotation.z = Math.PI / 2; r.add(c);
+      for (const s of [-1, 1]) {
+        const k = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.05, 16), gold); k.rotation.z = Math.PI / 2; k.position.x = s * (W / 2 + 0.075); r.add(k);
+      }
+      return r;
+    };
+    const topRod = rod(); topRod.position.set(0, top, z); g.add(topRod);
+    const bottom = rod(); g.add(bottom);
+    const mount = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.08, 1).translate(0, -0.5, 0), silk); mount.position.set(0, top, z); g.add(mount);
+    const map = new THREE.Mesh(new THREE.PlaneGeometry(W, H).translate(0, -H / 2, 0), new THREE.MeshBasicMaterial({ map: this.tex, toneMapped: false }));
+    map.position.set(0, top - 0.05, z + 0.003); g.add(map);
+    g.traverse((o) => { if (o.isMesh && o !== map && o !== mount) o.castShadow = true; });
+    g.userData = { map, mount, bottom };
+    this.rigs.add(g);
+    this._applyRig(g, ease(this.k));
+    return g;
+  }
+  removeRig(g) { this.rigs.delete(g); g.removeFromParent(); }
+
+  _applyRig(g, k) {
+    const u = g.userData, kk = Math.max(0.002, k);
+    u.map.scale.y = kk;
+    u.mount.scale.y = this.H * kk + 0.1;
+    u.bottom.position.set(0, this.top - 0.1 - this.H * kk, 0);
+  }
+
+  // ---------- Зураг авалт ----------
+  setShot(shot, key) {
+    if (key === this.shotKey) return;
+    this.shotKey = key;
+    const now = performance.now() / 1000;
+    shot = shot || {};
+    const v = shot.view;
+    if (v === 'full') this.target = { x: this.IW / 2, y: this.IH / 2, z: 1 };
+    else if (v) this.target = { x: v[0], y: v[1], z: v[2] ?? 1 };
+    this.follow = shot.follow || null;
+    const want = new Map();
+    const add = (kind, list) => (list || []).forEach((s) => {
+      const [name, d] = String(s).split('@');
+      want.set(kind + ':' + name, { kind, name, delay: Number(d) || 0 });
+    });
+    add('dim', shot.dim); add('glow', shot.glow); add('route', shot.routes); add('arrow', shot.arrows);
+    add('ring', shot.rings); add('pulse', shot.pulse); add('label', shot.labels);
+    if (shot.banner) want.set('banner:' + shot.banner, { kind: 'banner', name: shot.banner, delay: 0.3 });
+    for (const [k, e] of this.els) {
+      if (!want.has(k)) { if (e.out == null) e.out = now; } else e.out = null;
+    }
+    for (const [k, w] of want) if (!this.els.has(k)) this.els.set(k, { ...w, t0: now + w.delay, out: null });
+  }
+
+  // dt: секунд; sel: { shot, key }; playing: хичээл тоглож байгаа эсэх
+  update(dt, sel, playing) {
+    if (!this.cfg || !this.img || !this.rigs.size) return;
+    const now = performance.now() / 1000;
+    if (playing && !this.open) { this.open = true; this._openT = now; }
+    if (this.open && this.k < 1) {
+      this.k = Math.min(1, (now - this._openT) / 1.8);   // бодит цагаар (удаан төхөөрөмжид ч 1.8 сек)
+      const k = ease(this.k);
+      this.rigs.forEach((g) => this._applyRig(g, k));
+      this.tex.repeat.set(1, Math.max(0.002, k)); this.tex.offset.set(0, 1 - Math.max(0.002, k));
+    }
+    if (sel) this.setShot(sel.shot, sel.key);
+    if (now - this._drawn < 1 / 30) return;   // 30 fps хангалттай
+    this.draw(now);
+  }
+
+  _alpha(e, now, fadeIn = 0.5) {
+    if (now < e.t0) return 0;
+    let a = ease((now - e.t0) / fadeIn);
+    if (e.out != null) a *= 1 - ease((now - e.out) / 0.45);
+    return a;
+  }
+
+  _routeTip(def, p) {   // замын p (0..1) хэсгийн үзүүр (газрын зургийн px) ба тэр хүртэлх цэгүүд
+    const pts = def.path, seg = [];
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); total += l; }
+    let left = total * p; const out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      if (left >= seg[i - 1]) { out.push(pts[i]); left -= seg[i - 1]; continue; }
+      const f = left / seg[i - 1];
+      out.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f]);
+      break;
+    }
+    return out;
+  }
+
+  draw(now, force) {
+    const { ctx, canvas: cv, img, IW, IH, cfg } = this;
+    if (!img) return;
+    const CH = cv.height;
+    const dt = Math.min(0.5, now - (this._drawn || now)); this._drawn = now;
+    // дагах зам: зурж буй үзүүр рүү харагдацыг шилжүүлнэ
+    if (this.follow) {
+      const e = this.els.get('route:' + this.follow), def = cfg.routes?.[this.follow];
+      if (e && def && now >= e.t0) {
+        const p = (now - e.t0) / (def.dur || 4);
+        if (p < 1) { const tip = this._routeTip(def, ease(p)).at(-1); this.target.x = tip[0]; this.target.y = tip[1]; }
+        else {   // зурж дуусмагц замыг бүхэлд нь харуулахаар жижигрүүлнэ
+          const xs = def.path.map((q) => q[0]), ys = def.path.map((q) => q[1]);
+          const bw = Math.max(...xs) - Math.min(...xs) + 160, bh = Math.max(...ys) - Math.min(...ys) + 160;
+          this.target = { x: (Math.max(...xs) + Math.min(...xs)) / 2, y: (Math.max(...ys) + Math.min(...ys)) / 2 + bh * (FOCUS_Y - 0.5),
+            z: clamp(Math.min(IW / bw, IH / bh), 1, 3) };
+          this.follow = null;
+        }
+      }
+    }
+    const c = this.cur, t = this.target, a = force ? 1 : 1 - Math.exp(-dt / (this.follow ? 0.35 : 0.7));
+    c.x += (t.x - c.x) * a; c.y += (t.y - c.y) * a; c.z = Math.exp(Math.log(c.z) + (Math.log(t.z) - Math.log(c.z)) * a);
+    const sw = IW / c.z, sh = IH / c.z;
+    const sx = clamp(c.x - sw / 2, 0, IW - sw), sy = clamp(c.y - sh * FOCUS_Y, 0, IH - sh), s = CW / sw;
+    const P = (p) => [(p[0] - sx) * s, (p[1] - sy) * s];
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash([]);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, CW, CH);
+
+    const order = ['dim', 'glow', 'route', 'arrow', 'ring', 'pulse', 'label', 'banner'];
+    const els = [...this.els.values()].sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind));
+    for (const e of els) {
+      if (e.out != null && now - e.out > 0.5) { this.els.delete(e.kind + ':' + e.name); continue; }
+      const al = this._alpha(e, now);
+      if (al <= 0) continue;
+      const age = now - e.t0;
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash([]);
+      if (e.kind === 'glow' || e.kind === 'dim') {
+        const R = this.regions[e.name]; if (!R) continue;
+        if (e.kind === 'glow') {   // аажим гэрэлтэж, зөөлөн лугшина
+          const amp = ease(age / 2) * (0.75 + 0.25 * Math.sin(age * 2.4)) * (e.out != null ? al : 1);
+          ctx.globalCompositeOperation = 'screen';
+          ctx.globalAlpha = 0.7 * amp; ctx.drawImage(R.glow, sx / 4, sy / 4, sw / 4, sh / 4, 0, 0, CW, CH);
+          ctx.globalAlpha = 0.35 * amp; ctx.drawImage(R.mask, sx, sy, sw, sh, 0, 0, CW, CH);
+        } else {
+          ctx.globalAlpha = 0.72 * ease(age / 2.5) * (e.out != null ? al : 1); ctx.drawImage(R.mask, sx, sy, sw, sh, 0, 0, CW, CH);
+        }
+      } else if (e.kind === 'ring' || e.kind === 'pulse') {
+        const pt = cfg.points?.[e.name]; if (!pt) continue;
+        const [x, y] = P(pt);
+        if (e.kind === 'ring') {   // нийслэлийн тойрог анивчина
+          const r = 18 + 9 * c.z, blink = 0.5 + 0.5 * (0.5 + 0.5 * Math.cos(age * Math.PI * 2 * 1.1));
+          ctx.globalAlpha = al * blink;
+          ctx.lineWidth = 11; ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+          ctx.lineWidth = 7; ctx.strokeStyle = '#d32f2f'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+        } else {                   // хотын цэгээс долгион тарна
+          for (const ph0 of [0, 0.5]) {
+            const ph = (age * 0.8 + ph0) % 1;
+            ctx.globalAlpha = al * (1 - ph); ctx.lineWidth = 4; ctx.strokeStyle = '#e53935';
+            ctx.beginPath(); ctx.arc(x, y, 6 + (22 + 8 * c.z) * ph, 0, Math.PI * 2); ctx.stroke();
+          }
+          ctx.globalAlpha = al; ctx.fillStyle = '#e53935'; ctx.beginPath(); ctx.arc(x, y, 5 + 1.5 * c.z, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (e.kind === 'arrow' || e.kind === 'route') {
+        const def = (e.kind === 'arrow' ? cfg.arrows : cfg.routes)?.[e.name]; if (!def) continue;
+        const p = ease(age / (def.dur || (e.kind === 'arrow' ? 1.2 : 4)));
+        const pts = (e.kind === 'arrow' ? [def.from, [def.from[0] + (def.to[0] - def.from[0]) * p, def.from[1] + (def.to[1] - def.from[1]) * p]]
+          : this._routeTip(def, p)).map(P);
+        ctx.globalAlpha = al; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        if (def.dash) ctx.setLineDash([20, 14]);
+        for (const [w, col] of [[14, 'rgba(255,255,255,.8)'], [8, def.color]]) {
+          ctx.lineWidth = w; ctx.strokeStyle = col; ctx.beginPath();
+          pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        if (pts.length >= 2 && p > 0.03 && !def.noHead) {   // сумны үзүүр
+          const [x1, y1] = pts.at(-2), [x2, y2] = pts.at(-1), ang = Math.atan2(y2 - y1, x2 - x1), L = 30;
+          ctx.fillStyle = def.color; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(x2 + Math.cos(ang) * 8, y2 + Math.sin(ang) * 8);
+          ctx.lineTo(x2 - Math.cos(ang - 0.45) * L, y2 - Math.sin(ang - 0.45) * L);
+          ctx.lineTo(x2 - Math.cos(ang + 0.45) * L, y2 - Math.sin(ang + 0.45) * L); ctx.closePath(); ctx.stroke(); ctx.fill();
+        }
+      } else if (e.kind === 'label' || e.kind === 'banner') {
+        const def = e.kind === 'label' ? cfg.labels?.[e.name] : { text: e.name, color: '#b71c1c' };
+        if (!def) continue;
+        const big = e.kind === 'banner', fs = big ? 46 : def.size || 38;   // утсан дээр уншигдахаар том
+        ctx.font = `bold ${fs}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+        const tw = ctx.measureText(def.text).width, bw = tw + 30, bh = fs + 20;
+        let [x, y] = big ? [CW / 2, 14 + bh / 2] : P(def.at);
+        x = clamp(x, bw / 2 + 8, CW - bw / 2 - 8); y = clamp(y, bh / 2 + 8, CH - bh / 2 - 8) + (1 - al) * 10;
+        ctx.globalAlpha = al;
+        ctx.fillStyle = big ? 'rgba(255,248,232,.95)' : 'rgba(255,255,255,.93)';
+        ctx.strokeStyle = def.color; ctx.lineWidth = big ? 4 : 3;
+        ctx.beginPath(); ctx.roundRect(x - bw / 2, y - bh / 2, bw, bh, 10); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = def.color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(def.text, x, y + 1);
+      }
+    }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    this.tex.needsUpdate = true;
+  }
+}

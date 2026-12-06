@@ -127,6 +127,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Narrator } from './js/narrator.js';
+import { MapBoard } from './js/mapboard.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('cam'), hint = $('hint'), arBtn = $('arBtn'), centerBtn = $('centerBtn');
@@ -178,8 +179,9 @@ const MODELS = {
   liyuan:   { name: 'Ли Юань',     url: 'models/liyuan.glb',   dist: 3.6, height: 1.72, look: 0.38, lesson: 'lessons/lesson1.json', marker: 'marker.html' },
   // Ли Юань 3D: зургийн хуудаснаас TRELLIS.2 + Blender (tools/blender/process_trellis.py)
   liyuan3d: { name: 'Ли Юань 3D',  url: 'models/liyuan-real.glb?v=turnaround', dist: 3.4, height: 1.85, look: 0.5, lesson: 'lessons/lesson1.json' },
-  // Хөдөлгөөнт Ли Юань: дүрийн хуудасны 4 харагдацаас Hunyuan3D-2mv (хэлбэр) + зурагнаас текстур, гарын ястай — мэндлэх (Wave), ярихдаа гараар дохих
-  liyuananim: { name: 'Хөдөлгөөнт Ли Юань', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/lesson1.json' },
+  // Хөдөлгөөнт Ли Юань: дүрийн хуудасны 4 харагдацаас Hunyuan3D-2mv (хэлбэр) + зурагнаас текстур, гарын ястай — мэндлэх (Wave), ярихдаа гараар дохих.
+  // Хичээл «Тан улс» (lessons/tang.json): ард нь газрын зургийн хуйлмал самбар гарч, өгүүлбэр бүрт томруулж, сум/зам зурна (js/mapboard.js)
+  liyuananim: { name: 'Хөдөлгөөнт Ли Юань', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tang.json?v=1' },
   // Эрдэмтэн: хуучин гэрэл зураг + видеоны дуугаар (tools/make-scholar.mjs)
   scholar:  { name: 'Эрдэмтэн',    url: 'models/scholar.glb',  dist: 2.8, height: 1.35, look: 0.45, lesson: 'lessons/scholar.json' },
   ger:      { name: 'Гэр',         url: 'models/ger.glb',      dist: 2.4, height: 0.75 },
@@ -273,11 +275,56 @@ async function setupLesson(id) {
   document.body.classList.toggle('has-lesson', !!url);
   $('markerLink').hidden = !MODELS[id].marker;
   arBtn.textContent = url ? 'AR-аар тавих' : 'Шалан дээр тавих (AR)';
-  if (!url) { narrator.pause(); $('lesson').hidden = true; return; }
+  if (!url) { narrator.pause(); $('lesson').hidden = true; syncBoard(); return; }
   try {
     await narrator.load(url);
     if (current === id) $('lesson').hidden = false;
   } catch { setHint('Хичээлийн текстийг ачаалж чадсангүй.'); }
+  if (current === id) syncBoard();
+}
+
+// ---------------- Газрын зургийн самбар (хичээлд "map" байвал дүрийн ард) ----------------
+const board = new MapBoard();
+let camRig = null;
+const xrRigs = [];
+const boardCfg = () => (MODELS[current].lesson && narrator.lesson?.__url === MODELS[current].lesson ? narrator.lesson.map : null);
+// Дүр самбарын зах (зүүн) талд зогсоно; stageG-ийг (дүр + самбар) бүхэлд нь голлуулж, хуруугаар эргүүлэхэд голоороо эргэнэ
+const stageG = new THREE.Group();
+spin.add(stageG);
+const stageInfo = () => {
+  const b = camRig && board.cfg?.board;
+  if (!b) return { cx: 0, w: 0, yaw: 0 };
+  const [x0, x1] = b.stage || [-0.5, (b.x || 0) + (b.width || 2.2) / 2 + 0.3];
+  return { cx: (x0 + x1) / 2, w: x1 - x0, yaw: THREE.MathUtils.degToRad(b.modelYaw || 0) };
+};
+function layoutStage() {
+  const st = stageInfo();
+  stageG.position.x = -st.cx;
+  if (camInst) camInst.obj.rotation.y = st.yaw;   // самбар тийш бага зэрэг эргэнэ
+}
+async function syncBoard() {
+  const cfg = boardCfg();
+  if (camRig && board.cfg !== cfg) { board.removeRig(camRig); camRig = null; layoutStage(); }
+  if (!cfg) { if (!gyroActive) staticView(); return; }
+  try { await board.load(cfg); } catch { setHint('Газрын зургийг ачаалж чадсангүй.'); return; }
+  if (boardCfg() !== cfg || camRig) return;
+  camRig = board.createRig();
+  stageG.add(camRig);
+  layoutStage();
+  if (gyroActive && orient) placeInFront(); else staticView(); // самбар багтахаар камерыг холдуулна
+}
+// Одоогийн өгүүлбэрт харгалзах зураг авалт (segment-д shots байхгүй бол өмнөх segment-ийн сүүлчийнх)
+function boardShot() {
+  const L = narrator.lesson, cue = narrator.cue();
+  if (!cue || !cue.started) return { key: 'idle', shot: { view: 'full' } };
+  for (let i = cue.seg; i >= 0; i--) {
+    const sh = L.segments[i].shots;
+    if (sh?.length) {
+      const j = i === cue.seg ? Math.min(cue.sentence, sh.length - 1) : sh.length - 1;
+      return { key: i + ':' + j, shot: sh[j] };
+    }
+  }
+  return { key: 'none', shot: {} };
 }
 
 let camInst = null;
@@ -290,9 +337,10 @@ async function showModel(id) {
   try { gltf = await loadModel(id); }
   catch { setHint('3D модел ачаалж чадсангүй. Хуудсаа дахин ачаална уу.'); return; }
   if (current !== id) return;
-  if (camInst) { spin.remove(camInst.obj); camInst.dispose(); }
+  if (camInst) { camInst.obj.removeFromParent(); camInst.dispose(); }
   camInst = instantiate(gltf);
-  spin.add(camInst.obj);
+  stageG.add(camInst.obj);
+  layoutStage();
   spin.rotation.y = 0;
   spin.scale.setScalar(1);
   if (gyroActive && orient) placeInFront(); else staticView();
@@ -338,8 +386,16 @@ function applyOrientation() {
 }
 
 const DROP = 1.3; // утас шалнаас ойролцоогоор ийм өндөрт байна гэж үзнэ
+// Газрын зургийн самбартай үед бүхэлдээ (дүр + самбар) багтахаар холоос, илүү дээш харна
+const viewDist = () => {
+  const b = camRig && board.cfg?.board;
+  if (!b) return MODELS[current].dist;
+  // дүр + самбар бүхэлдээ хэвтээ чиглэлд багтах зай (босоо утсанд илүү хол)
+  const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+  return Math.max(b.viewDist || 3.8, (stageInfo().w / 2 + 0.15) / tanH - (b.z || 0));
+};
 function placeInFront() {
-  const dist = MODELS[current].dist;
+  const dist = viewDist();
   const f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   f.y = 0;
   if (f.lengthSq() < 1e-4) f.set(0, 0, -1);
@@ -349,11 +405,12 @@ function placeInFront() {
   spin.rotation.y = 0;
 }
 function staticView() {
-  const m = MODELS[current];
+  const m = MODELS[current], dist = viewDist();
+  const lookY = camRig && board.cfg?.board?.lookY != null ? board.cfg.board.lookY : m.height * (m.look ?? 0.5);
   camera.position.set(0, 0, 0);
-  holder.position.set(0, -DROP, -m.dist);
+  holder.position.set(0, -DROP, -dist);
   holder.rotation.y = 0;
-  camera.lookAt(0, -DROP + m.height * (m.look ?? 0.5), -m.dist);
+  camera.lookAt(0, -DROP + lookY, -dist);
 }
 staticView();
 
@@ -541,9 +598,18 @@ async function startXR() {
     const p = new THREE.Vector3().setFromMatrixPosition(reticle.matrix);
     const cp = new THREE.Vector3().setFromMatrixPosition(renderer.xr.getCamera().matrixWorld);
     const inst = instantiate(await loadModel(current));
-    inst.obj.position.copy(p);
-    inst.obj.rotation.y = Math.atan2(cp.x - p.x, cp.z - p.z); // нүүр нь хэрэглэгч рүү
-    placed.add(inst.obj);
+    const stage = new THREE.Group(); // дүр + (хичээлд газрын зураг байвал) хажуу ард нь самбар; дарсан цэг = бүхний гол
+    stage.position.copy(p);
+    stage.rotation.y = Math.atan2(cp.x - p.x, cp.z - p.z); // нүүр нь хэрэглэгч рүү
+    const inner = new THREE.Group();
+    inner.add(inst.obj);
+    if (camRig) {
+      const st = stageInfo(), r = board.createRig();
+      inner.add(r); xrRigs.push(r);
+      inner.position.x = -st.cx; inst.obj.rotation.y = st.yaw;
+    }
+    stage.add(inner);
+    placed.add(stage);
     xrInstances.push(inst);
     inst.play(400); // байрлуулсны дараа даллана
     if (MODELS[current].lesson) {
@@ -556,6 +622,8 @@ async function startXR() {
     reticle.visible = false;
     xrInstances.forEach((i) => i.dispose());
     xrInstances.length = 0;
+    xrRigs.forEach((r) => board.removeRig(r));
+    xrRigs.length = 0;
     placed.clear();
     holder.visible = true;
     $('lessonHome').appendChild($('lesson'));
@@ -570,7 +638,7 @@ $('xrExit').onclick = () => renderer.xr.getSession()?.end();
 
 // ?debug: хөгжүүлэлтийн үед төлөвийг console-оос шалгах
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__ar = { THREE, scene, camera, holder, spin, renderer, mixers, onOrientation, showModel, narrator, instances,
+  window.__ar = { THREE, scene, camera, holder, spin, renderer, mixers, onOrientation, showModel, narrator, instances, board,
     get camInst() { return camInst; }, get current() { return current; },
     get gyroOn() { return gyroOn; }, get gyroActive() { return gyroActive; } };
 }
@@ -581,6 +649,7 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  if (camRig && !gyroActive) staticView(); // утсаа хэвтээ/босоо эргүүлэхэд самбар багтах зайг дахин тооцно
 });
 
 renderer.setAnimationLoop((t, frame) => {
@@ -602,6 +671,7 @@ renderer.setAnimationLoop((t, frame) => {
   mixers.forEach((m) => m.update(dt));
   const lvl = narrator.level(clock.elapsedTime);
   instances.forEach((i) => i.updateMouth(lvl, dt));
+  if (board.rigs.size) board.update(dt, boardShot(), narrator.playing);
   sun.position.copy(holder.position).add(SUN_OFFSET);
   renderer.render(scene, camera);
 });
