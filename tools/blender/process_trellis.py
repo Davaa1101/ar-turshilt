@@ -922,6 +922,55 @@ if ARM_BONES:
     AW[tot > 1] /= tot[tot > 1, None]; tot = np.minimum(tot, 1)
     w_head, w_spine, w_root = w_head * (1 - tot), w_spine * (1 - tot), w_root * (1 - tot)
     print(f"[trellis] arm weights: {int((tot > 0.5).sum())} of {len(V)} vertices mostly on the arms")
+    import json as _json
+    tcl = _json.load(open(args.views, encoding="utf-8")).get("torso_clean") if args.views else None
+    if tcl:
+        # Их биеийн хажуу (гарын ясны жин бага, хажуу тийш харсан): урд зурагт ханцуй биеийн хажууд унждаг ч загварт гар
+        # A-байрлалтай (ханцуй илүү гадна) тул зургийн ханцуйн нугалаасын зураас их биед буудаг — дээлийн өнгөөр будна
+        rc_ = _json.load(open(args.views, encoding="utf-8")).get("robe_color", [240, 240, 230])
+        robe = np.array(rc_, float) / 255; robe_l = robe.mean()
+        me = obj.data; me.calc_loop_triangles()
+        bs_ = next(n for n in me.materials[0].node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        img = bs_.inputs["Base Color"].links[0].from_node.image; T = img.size[0]
+        px = np.empty(T * T * 4, np.float32); img.pixels.foreach_get(px); px = px.reshape(T, T, 4)
+        nt_ = len(me.loop_triangles)
+        tl_ = np.empty(nt_ * 3, np.int32); me.loop_triangles.foreach_get("loops", tl_)
+        tv_ = np.empty(nt_ * 3, np.int32); me.loop_triangles.foreach_get("vertices", tv_)
+        uv_ = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get("uv", uv_); uv_ = uv_.reshape(-1, 2)
+        vn_ = np.empty(len(me.vertices) * 3, np.float32); me.vertex_normals.foreach_get("vector", vn_); vn_ = vn_.reshape(-1, 3)
+        z0, z1 = tcl["z"]
+        side_ = (tot < tcl.get("arm", 0.3)) & (np.abs(vn_[:, 0]) > tcl.get("side", 0.3))          # их биеийн хажуу
+        inner_ = (vn_[:, 0] * np.sign(V[:, 0]) < -tcl.get("inner", 9)) & (np.abs(V[:, 0]) > 0.15)   # ханцуйн их бие рүү харсан дотор тал
+        fl_ = tcl.get("flank")   # их биеийн хажуу зурвас (төвөөс x0..x1 м), урагш шууд хараагүй — ханцуй-биеийн заагийн зураас
+        flank_ = (np.abs(V[:, 0]) > fl_[0]) & (np.abs(V[:, 0]) < fl_[1]) & (-vn_[:, 1] < tcl.get("front_max", 0.75)) if fl_ else np.zeros(len(V), bool)
+        tv_ok = (V[:, 2] > z0) & (V[:, 2] < z1) & (side_ | inner_ | flank_)
+        sel = np.nonzero(tv_ok[tv_.reshape(-1, 3)].all(1))[0]
+        TUV = (uv_[tl_] * T - 0.5).reshape(nt_, 3, 2)
+        hit = np.zeros((T, T), bool)
+        for t in sel:
+            (ax, ay), (bx, by), (cx_, cy_) = TUV[t]
+            den = (bx - ax) * (cy_ - ay) - (cx_ - ax) * (by - ay)
+            if abs(den) < 1e-9: continue
+            x0_, y0_ = int(max(0, np.floor(min(ax, bx, cx_)) - 1)), int(max(0, np.floor(min(ay, by, cy_)) - 1))
+            x1_, y1_ = int(min(T - 1, np.ceil(max(ax, bx, cx_)) + 1)), int(min(T - 1, np.ceil(max(ay, by, cy_)) + 1))
+            Y, X = np.mgrid[y0_:y1_ + 1, x0_:x1_ + 1]
+            l1 = ((X - ax) * (cy_ - ay) - (cx_ - ax) * (Y - ay)) / den; l2 = ((bx - ax) * (Y - ay) - (X - ax) * (by - ay)) / den
+            ins = (l1 >= -0.08) & (l2 >= -0.08) & (1 - l1 - l2 >= -0.08)     # ирмэгээс бага зэрэг гадагш (mipmap-ийн оёдол)
+            hit[Y[ins], X[ins]] = True
+        ys, xs = np.nonzero(hit)
+        cols = px[ys, xs, :3]; lum = cols.mean(1); sat = cols.max(1) - cols.min(1)
+        line = (lum < robe_l - tcl.get("drop", 0.08)) & (sat < 0.15)        # бүс (улаан) зэрэг өнгөтийг хөндөхгүй
+        px[ys[line], xs[line], :3] = robe * tcl.get("shade", 0.94)
+        if __import__("os").environ.get("TORSO_DEBUG"):   # шалгах: их бие (ягаан), ханцуйн дотор тал (цэнхэр)
+            for msk, colr in ((side_, (1.0, 0.2, 0.8)), (inner_ & ~side_, (0.2, 0.5, 1.0)), (flank_ & ~side_ & ~inner_, (0.1, 0.8, 0.3))):
+                hm = np.zeros((T, T), bool)
+                for t in np.nonzero((msk & (V[:, 2] > z0) & (V[:, 2] < z1))[tv_.reshape(-1, 3)].all(1))[0]:
+                    (ax, ay), (bx, by), (cx_, cy_) = TUV[t]; mx_, my_ = int((ax + bx + cx_) / 3), int((ay + by + cy_) / 3)
+                    hm[max(0, my_ - 1):my_ + 2, max(0, mx_ - 1):mx_ + 2] = True
+                px[hm, :3] = colr
+            img.pixels.foreach_set(px.ravel()); img.update()
+        img.pixels.foreach_set(px.ravel()); img.update()
+        print(f"[trellis] torso clean: {len(sel)} torso-side triangles, {int(line.sum())} of {len(ys)} texels repainted")
     for k, nm in enumerate(ARM_BONES):
         vg = obj.vertex_groups.new(name=nm); wv = AW[:, k]
         for val in np.unique(np.round(wv, 3)):
