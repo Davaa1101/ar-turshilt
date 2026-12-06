@@ -474,18 +474,23 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
                         use = body_z & (fill.mean(1) > 0.12) & (fill[:, 0] > fill[:, 2] + 0.05) & ~near_hand
                         fill = fill.copy(); fill[use] = robe_ref
             base[iy, ix, :3] = base[iy, ix, :3] * conf[:, None] + fill * (1 - conf[:, None])
-        if cfg.get("belt_guard"):
+        bgc_ = cfg.get("belt_guard")
+        if bgc_:
+            bgc_ = bgc_ if isinstance(bgc_, dict) else {}   # {"color": "red", "halfwidth": 0.27} — анхдагч нь хөх бүс
+            red_belt = bgc_.get("color") == "red"
             # Бүс зөвхөн их биеийн гадаргуу дээр (бүсэлхийн өндөрт хамгийн дотор давхарга) байна. Зурагт бүс харагдах газар
             # загварт ханцуй унжиж байвал бүсний хөх/цагаан өнгө ханцуйн дээр буудаг — тэдгээрийг ойрын дээлийн өнгөөр солино
             cols = base[iy, ix, :3]; c255 = cols * 255
             blue = (c255[:, 2] > c255[:, 0] + 25) & (c255[:, 2] > 80)
-            front_blue = blue & (np.abs(pts[:, 0]) < 0.1) & (mc > 0.8)
+            if red_belt:   # улаан бүс (цагаан дээл): зөвхөн улаан өнгө — цагаан/саарлыг бүс гэж үзвэл дээл бүхэлдээ орно
+                blue = (c255[:, 0] > c255[:, 1] + 35) & (c255[:, 0] > c255[:, 2] + 30) & (c255[:, 0] > 70)
+            front_blue = blue & (np.abs(pts[:, 0]) < 0.1) & (mc > 0.8) & (pts[:, 2] > 0.5) & (pts[:, 2] < cfg.get("head_z", 1.47) - 0.12)   # хүзүүвч, нүүр биш
             if front_blue.sum() > 50:
                 zb = np.median(pts[front_blue, 2])
                 lum_ = cols.mean(1); sat_ = cols.max(1) - cols.min(1)
                 zone = np.abs(pts[:, 2] - zb) < 0.07
                 cool = (c255[:, 2] >= c255[:, 0] - 5) & (lum_ > 0.3)          # саарал/хөхөвтөр (дээл үргэлж улаан > хөх)
-                belt_like = zone & (blue | ((lum_ > 0.6) & (sat_ < 0.18)) | cool)
+                belt_like = zone & (blue if red_belt else (blue | ((lum_ > 0.6) & (sat_ < 0.18)) | cool))
                 # Бүсний өнгөтэй цэгүүдийг 1 см-ийн торонд 3D-д холбоост хэсгүүдэд хуваана: жинхэнэ бүс нь бүсэлхийг тойрсон
                 # том тууз (урд, ар), ханцуйн дээр буусан хэсгүүд нь жижиг салангид арлууд — тэдгээрийг ойрын дээлийн өнгөөр будна
                 bi = np.nonzero(belt_like)[0]
@@ -508,12 +513,23 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
                 small = [m for m in comps if len(m) < cfg.get("belt_min_frac", 0.15) * big]
                 out_ = bi[np.concatenate(small)] if small else np.array([], int)
                 # зурагт бүс төвөөс ~0.19 м хүртэл л байдаг; түүнээс гадагш, урагш хардаггүй бүсний өнгө = ханцуй дээр буусан
-                side_ = np.nonzero(belt_like & (np.abs(pts[:, 0]) > cfg.get("belt_halfwidth", 0.16)) & (fnrm[:, 1] > -0.3))[0]
+                side_ = np.nonzero(belt_like & (np.abs(pts[:, 0]) > bgc_.get("halfwidth", cfg.get("belt_halfwidth", 0.16))) & (fnrm[:, 1] > -0.3))[0]
                 out_ = np.union1d(out_, side_)
+                if red_belt and len(out_):
+                    # хассан бүсний хэсгийн бараан хүрээ шугам (1.5 см дотор, ханцуйн тал) — үлдвэл хоосон "хүрээ" харагдана
+                    from mathutils.kdtree import KDTree as _KD
+                    kd_ = _KD(len(out_))
+                    for j_, i_ in enumerate(out_): kd_.insert(pts[i_], j_)
+                    kd_.balance()
+                    cand_ = np.nonzero(zone & (lum_ < 0.55) & (np.abs(pts[:, 0]) > bgc_.get("halfwidth", 0.16)) & (fnrm[:, 1] > -0.3))[0]
+                    rim_ = np.array([i_ for i_ in cand_ if kd_.find(pts[i_])[2] < 0.015], int)
+                    out_ = np.union1d(out_, rim_)
                 if len(out_):
                     # ханцуйн доорх (зурагт харагддаггүй) бүсний хэсэг — завсраар харагдахад дээлийн сүүдэртэй шар өнгөтэй
-                    rp = cols[good] * 255; isr = (rp[:, 2] < 105) & (rp[:, 0] - rp[:, 2] > 60)
-                    robe_sh = np.median(cols[good][isr], 0) * cfg.get("crease_fill", 0.85)
+                    if cfg.get("robe_color"): robe_sh = np.array(cfg["robe_color"], float) / 255 * cfg.get("crease_fill", 0.85)
+                    else:
+                        rp = cols[good] * 255; isr = (rp[:, 2] < 105) & (rp[:, 0] - rp[:, 2] > 60)
+                        robe_sh = np.median(cols[good][isr], 0) * cfg.get("crease_fill", 0.85)
                     base[iy[out_], ix[out_], :3] = robe_sh
                 if os.environ.get("BELT_DEBUG"):
                     bl = np.nonzero(belt_like)[0]; base[iy[bl], ix[bl], :3] = np.array([1.0, 0.0, 1.0])
