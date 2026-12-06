@@ -62,8 +62,9 @@ export class HMD {
 
     // Дүр + самбар: A цэг = дүрийн хөл, A→B = самбар руу (баруун)
     this.stage = new THREE.Group(); this.stage.matrixAutoUpdate = false; this.stage.visible = false; scene.add(this.stage);
-    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(5, 3).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.3 }));
-    shadow.position.x = 1.1; shadow.receiveShadow = true; this.stage.add(shadow);
+    const st_ = this.board?.cfg?.board?.stage, cx_ = st_ ? (st_[0] + st_[1]) / 2 : 1.1, w_ = st_ ? st_[1] - st_[0] + 1 : 5;   // тайзны гол, өргөн (хоёр дүртэй үед илүү өргөн)
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(w_, 3).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.3 }));
+    shadow.position.x = cx_; shadow.receiveShadow = true; this.stage.add(shadow);
     // Хадмал: газрын зургийн доор (самбартай бол), эс бөгөөс дүрийн хажууд
     const b = this.board?.cfg?.board;
     this.caption = textPanel(2.0, 0.42);
@@ -84,7 +85,7 @@ export class HMD {
       return c;
     });
     // Дүр + самбарын голд (нарны сүүдрийн хүрээг энд төвлөрүүлнэ)
-    this.center = new THREE.Object3D(); this.center.position.set(1.1, 0, 0); this.stage.add(this.center);
+    this.center = new THREE.Object3D(); this.center.position.set(cx_, 0, 0); this.stage.add(this.center);
     const ring = (r, col) => new THREE.Mesh(new THREE.RingGeometry(r * 0.75, r, 40).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthTest: false }));
     this.reticle = ring(0.06, 0x7fe0ff); this.reticle.visible = false; scene.add(this.reticle);
@@ -125,7 +126,7 @@ export class HMD {
     const foot = status || (this.classMode ? 'Багш удирдаж байна · Y: дахин тохируулах'
       : 'A: ярих / зогсох · B: дараах · X: өмнөх · Y: дахин тохируулах');
     const idle = this.classMode ? 'Багш хичээлийг эхлүүлэхийг хүлээж байна…' : 'A товч дарвал Ли Юань ярьж эхэлнэ.';
-    drawPanel(this.caption, { title: st.heading || st.title || '', body: st.playing || st.index > 1 || st.activeSentence > 0 ? s : idle, foot, size: 46 });
+    drawPanel(this.caption, { title: [st.speakerName, st.heading || st.title].filter(Boolean).join(' · '), body: st.playing || st.index > 1 || st.activeSentence > 0 ? s : idle, foot, size: 46 });
   }
 
   _floorHit(c) {

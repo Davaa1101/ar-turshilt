@@ -351,6 +351,13 @@ export class Narrator {
     return { seg, sentence: Math.max(0, this.part - h), started };
   }
 
+  // Хоёр ба түүнээс олон дүртэй хичээлд segment-ийн яригч (заагаагүй бол өмнөх segment-ийнх, эхнийх нь lesson.speaker)
+  speakerAt(i) {
+    const segs = this.lesson?.segments || [];
+    for (let j = Math.min(i, segs.length - 1); j >= 0; j--) if (segs[j].speaker) return segs[j].speaker;
+    return this.lesson?.speaker || null;
+  }
+
   // ---------- UI-д зориулсан төлөв ----------
   state() {
     const L = this.lesson;
@@ -361,11 +368,13 @@ export class Narrator {
     // Тухайн segment-ийн бүлгийн гарчиг (өмнөх heading-ийг үргэлжлүүлэн харуулна)
     let heading = null;
     for (let i = Math.min(this.seg, total - 1); i >= 0; i--) if (L.segments[i].heading) { heading = L.segments[i].heading; break; }
+    const speaker = this.speakerAt(Math.min(this.seg, total - 1));
     const clip = this.mode === 'audio' && this._hasClip(s); // нэг бичлэг: өгүүлбэр бүрийн хугацаа мэдэгдэнэ
     const h = s.heading ? 1 : 0;
     const activeSentence = clip ? Math.max(0, this.part - h) : this.mode === 'audio' ? -1 : this.part - h;
     return {
       title: L.title, subtitle: L.subtitle, heading, sentences: s.sentences, activeSentence,
+      speaker, speakerName: L.speakers?.[speaker] || "",
       headingActive: !!s.heading && this.part === 0 && this.mode !== 'audio',
       index: Math.min(this.seg, total - 1) + 1, total, ended,
       playing: this.playing, speaking: this.speaking, mode: this.mode, muted: this.muted,

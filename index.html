@@ -184,7 +184,9 @@ const MODELS = {
   liyuan3d: { name: 'Ли Юань 3D',  url: 'models/liyuan-real.glb?v=turnaround', dist: 3.4, height: 1.85, look: 0.5, lesson: 'lessons/lesson1.json' },
   // Хөдөлгөөнт Ли Юань: дүрийн хуудасны 4 харагдацаас Hunyuan3D-2mv (хэлбэр) + зурагнаас текстур, гарын ястай — мэндлэх (Wave), ярихдаа гараар дохих.
   // Хичээл «Тан улс» (lessons/tang.json): ард нь газрын зургийн хуйлмал самбар гарч, өгүүлбэр бүрт томруулж, сум/зам зурна (js/mapboard.js)
-  liyuananim: { name: 'Хөдөлгөөнт Ли Юань', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tang.json?v=2' },
+  // Хичээл «Тан, Сүн улс» (lessons/tangsong.json): эхлээд Ли Юань, дараа нь самбарын нөгөө талаас Жао Куанжин ярина;
+  // яригч солигдоход газрын зураг хуйлагдаж, Сүн улсын зураг задарна
+  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=1' },
   // Жао Куанжин (Сүн улсыг үндэслэгч): дүрийн хуудаснаас Hunyuan3D-2mv + зурагнаас текстур, гарын ястай; малгайн урт далавчийг Blender-т нэмсэн
   zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=1', dist: 3.6, height: 1.85, look: 0.5 },
   // Эрдэмтэн: хуучин гэрэл зураг + видеоны дуугаар (tools/make-scholar.mjs)
@@ -263,14 +265,21 @@ function renderLesson(st) {
   const body = st.activeSentence < 0 && st.mode === 'audio' && st.playing
     ? st.sentences.map((s) => `<span class="s">${esc(s)}</span>`).join(' ')
     : `<span class="s ${st.playing && st.activeSentence >= 0 ? 'on' : ''}">${esc(st.sentences[Math.max(0, st.activeSentence)])}</span>`;
-  cap.innerHTML = (st.heading ? `<div class="lh ${st.headingActive && st.playing ? 'on' : ''}">${esc(st.heading)}</div>` : '') + body;
+  const head = [st.speakerName, st.heading].filter(Boolean).join(' · ');   // хоёр дүртэй хичээлд хэн ярьж буйг
+  cap.innerHTML = (head ? `<div class="lh ${st.headingActive && st.playing ? 'on' : ''}">${esc(head)}</div>` : '') + body;
   cap.scrollTop = 0;
   $('lPlay').textContent = st.playing ? '⏸ Түр зогсоох' : st.ended ? '↻ Дахин' : st.index > 1 ? '▶ Үргэлжлүүлэх' : '▶ Ярих';
   $('lMute').textContent = st.muted ? '🔇' : '🔊';
   $('lMeta').textContent = `${st.index}/${st.total}` + (ROOM ? ` · ${CLASS_LABEL[classStatus] || ''}` : st.mode && st.playing ? ` · ${MODE_LABEL[st.mode]}` : '');
-  instances.forEach((i) => i.setTalking(st.playing));
+  // Зөвхөн одоо ярьж буй дүр гараараа дохино; яригч солигдоход шинэ яригч мэндэлнэ
+  instances.forEach((i) => i.setTalking(st.playing && (!i.speaker || i.speaker === st.speaker)));
+  if (st.speaker && st.speaker !== lastSpeaker) {
+    if (lastSpeaker && st.playing) instances.forEach((i) => { if (i.speaker === st.speaker) i.play(400); });
+    lastSpeaker = st.speaker;
+  }
   if (hmd?.active) hmd.setCaption(st, ROOM ? CLASS_LABEL[classStatus] : '');
 }
+let lastSpeaker = null;
 
 // ---------------- Ангийн горим (?room=КОД): багшийн хуудас (teacher.html) бүх төхөөрөмжийг зэрэг удирдана ----------------
 const ROOM = (new URLSearchParams(location.search).get('room') || '').replace(/[^\w-]/g, '').slice(0, 24);
@@ -329,31 +338,60 @@ const stageInfo = () => {
 function layoutStage() {
   const st = stageInfo();
   stageG.position.x = -st.cx;
-  if (camInst) camInst.obj.rotation.y = st.yaw;   // самбар тийш бага зэрэг эргэнэ
+  if (camInst) { camInst.obj.rotation.y = st.yaw; camInst.speaker = camRig ? narrator.lesson?.speaker : undefined; }   // самбар тийш бага зэрэг эргэнэ
+}
+// Хичээлийн бусад дүр (lesson.cast: самбарын нөгөө талд), MODELS-ийн түлхүүрээр
+let castInsts = [], castFor = null;
+const placeCast = (inst, c) => {
+  inst.obj.position.set(c.x || 0, 0, c.z || 0);
+  inst.obj.rotation.y = THREE.MathUtils.degToRad(c.yaw || 0);
+  inst.speaker = c.speaker;
+};
+async function syncCast() {
+  const L = camRig ? narrator.lesson : null;
+  if (castFor === L) return;
+  castFor = L;
+  castInsts.forEach((i) => { i.obj.removeFromParent(); i.dispose(); });
+  castInsts = [];
+  for (const c of L?.cast || []) {
+    let g; try { g = await loadModel(c.model); } catch { continue; }
+    if (castFor !== L) return;
+    const inst = instantiate(g); placeCast(inst, c);
+    stageG.add(inst.obj); castInsts.push(inst);
+  }
 }
 async function syncBoard() {
   const cfg = boardCfg();
-  if (camRig && board.cfg !== cfg) { board.removeRig(camRig); camRig = null; layoutStage(); }
+  if (camRig && board.cfg !== cfg) { board.removeRig(camRig); camRig = null; layoutStage(); syncCast(); }
   if (!cfg) { if (!gyroActive) staticView(); return; }
   try { await board.load(cfg); } catch { setHint('Газрын зургийг ачаалж чадсангүй.'); return; }
   if (boardCfg() !== cfg || camRig) return;
   camRig = board.createRig();
   stageG.add(camRig);
   layoutStage();
+  syncCast();
+  for (const m of Object.values(narrator.lesson.maps || {})) board.preload(m);   // дараагийн яригчийн зургийг урьдчилан
   if (gyroActive && orient) placeInFront(); else staticView(); // самбар багтахаар камерыг холдуулна
+}
+// Segment-ийн газрын зураг (segment.map → lesson.maps[...]; заагаагүй бол өмнөх segment-ийнх, эхнийх нь lesson.map)
+function mapAt(i) {
+  const L = narrator.lesson;
+  for (let j = i; j >= 0; j--) { const m = L.segments[j].map; if (m) return L.maps?.[m] || L.map; }
+  return L.map;
 }
 // Одоогийн өгүүлбэрт харгалзах зураг авалт (segment-д shots байхгүй бол өмнөх segment-ийн сүүлчийнх)
 function boardShot() {
   const L = narrator.lesson, cue = narrator.cue();
-  if (!cue || !cue.started) return { key: 'idle', shot: { view: 'full' } };
+  if (!cue || !cue.started) return { key: 'idle', shot: { view: 'full' }, content: L.map };
+  const content = mapAt(cue.seg);
   for (let i = cue.seg; i >= 0; i--) {
     const sh = L.segments[i].shots;
     if (sh?.length) {
       const j = i === cue.seg ? Math.min(cue.sentence, sh.length - 1) : sh.length - 1;
-      return { key: i + ':' + j, shot: sh[j] };
+      return { key: i + ':' + j, shot: sh[j], content };
     }
   }
-  return { key: 'none', shot: {} };
+  return { key: 'none', shot: {}, content };
 }
 
 let camInst = null;
@@ -615,13 +653,17 @@ async function buildStage(center) {
   const inst = instantiate(await loadModel(current));
   const group = new THREE.Group();
   group.add(inst.obj);
+  xrInstances.push(inst);
   if (camRig) {
     const st = stageInfo(), r = board.createRig();
     group.add(r); xrRigs.push(r);
     if (center) group.position.x = -st.cx;
     inst.obj.rotation.y = st.yaw;
+    inst.speaker = narrator.lesson?.speaker;
+    for (const c of narrator.lesson?.cast || []) {   // самбарын нөгөө талын дүр
+      try { const ci = instantiate(await loadModel(c.model)); placeCast(ci, c); group.add(ci.obj); xrInstances.push(ci); } catch { /* */ }
+    }
   }
-  xrInstances.push(inst);
   return { group, inst };
 }
 function clearXR() {
@@ -739,7 +781,8 @@ renderer.setAnimationLoop((t, frame) => {
   const dt = Math.min(clock.getDelta(), 0.1);
   mixers.forEach((m) => m.update(dt));
   const lvl = narrator.level(clock.elapsedTime);
-  instances.forEach((i) => i.updateMouth(lvl, dt));
+  const spk = narrator.lesson ? narrator.speakerAt(narrator.seg) : null;   // ам зөвхөн ярьж буй дүрд
+  instances.forEach((i) => i.updateMouth(!i.speaker || i.speaker === spk ? lvl : 0, dt));
   if (board.rigs.size) board.update(dt, boardShot(), narrator.playing);
   if (hmd.active) hmd.update(frame);
   const sunT = hmd.active && hmd.center ? hmd.center : holder;   // сүүдрийн хүрээг харагдаж буй тайзан дээр

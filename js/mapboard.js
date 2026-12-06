@@ -21,6 +21,10 @@ const RULES = {
   // ногоон (Тан улсын үндсэн нутаг) ба хүрэн ягаан (эзэлсэн нутаг) будгийг өнгөөр нь ялгана
   green: (r, g, b) => g > r + 6 && g > b + 45 && g > 100,
   purple: (r, g, b) => r > g + 25 && b > g && r > 70 && r < 215,
+  // Сүн улсын зураг: ягаан (Сүн), шаргал (Тангуд), улбар шар (Хятан)
+  pink: (r, g, b) => r > 200 && r - g > 15 && b > g + 1,
+  tangut: (r, g, b) => r - b > 40 && g - b > 30 && r - g < 25,
+  khitan: (r, g, b) => r - g > 20 && g > b + 10 && r - b > 40,
 };
 const loadImage = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 
@@ -41,25 +45,56 @@ export class MapBoard {
     this._drawn = 0;
   }
 
+  // cfg = самбарын байрлал (board) + эхний газрын зураг. Хичээлд хэд хэдэн зураг байвал (lesson.maps) segment бүр
+  // аль зургийг харуулахыг заана — солигдоход зураг дээшээ хуйлагдаж, шинэ зураг дахин задарна (switchTo).
   async load(cfg) {
     if (this.cfg === cfg) return;
     this.cfg = cfg;
-    this.img = await loadImage(cfg.image);
-    this.IW = this.img.naturalWidth; this.IH = this.img.naturalHeight;
-    this.canvas.height = Math.round(CW * this.IH / this.IW);
-    this.regions = {};
-    for (const [name, r] of Object.entries(cfg.regions || {})) this.regions[name] = this._regionMask(r);
     const b = cfg.board || {};
-    this.W = b.width || 2.2; this.H = this.W * this.IH / this.IW; this.top = b.top ?? 2.25; this.z = b.z ?? -0.45; this.bx = b.x ?? 0;
+    this.W = b.width || 2.2; this.maxH = b.maxHeight || 1.6; this.top = b.top ?? 2.25; this.z = b.z ?? -0.45; this.bx = b.x ?? 0;
+    this._cache = new Map();
+    this.k = 0; this.open = false; this.closing = null; this.content = null;
+    await this._setContent(cfg);
+  }
+
+  // Зургийг ачаалж бүсийн маскуудыг бэлдэнэ (нэг удаа, дараа нь кэшээс)
+  preload(c) {
+    if (!this._cache.has(c)) {
+      this._cache.set(c, loadImage(c.image).then((img) => {
+        const regions = {};
+        for (const [name, r] of Object.entries(c.regions || {})) regions[name] = this._regionMask(r, img);
+        return { img, regions };
+      }));
+    }
+    return this._cache.get(c);
+  }
+
+  async _setContent(c) {
+    const { img, regions } = await this.preload(c);
+    this.content = c; this.img = img; this.regions = regions;
+    this.IW = img.naturalWidth; this.IH = img.naturalHeight;
+    // самбарын хүрээнд (өргөн W, өндөр maxH) багтаана — босоо зураг нарийн, хажууд нь торгон хүрээ үлдэнэ
+    this.Hm = Math.min(this.W * this.IH / this.IW, this.maxH); this.Wm = this.Hm * this.IW / this.IH;
+    const ch = Math.round(CW * this.IH / this.IW);
+    if (this.canvas.height !== ch) { this.canvas.height = ch; this.tex.dispose(); }   // хэмжээ өөрчлөгдвөл GPU-д шинээр
     this.cur = { x: this.IW / 2, y: this.IH / 2, z: 1 }; this.target = { ...this.cur };
-    this.els.clear(); this.shotKey = null; this.follow = null; this.k = 0; this.open = false;
+    this.els.clear(); this.shotKey = null; this.follow = null;
+    this.rigs.forEach((g) => this._applyRig(g, ease(this.k)));
     this.draw(performance.now() / 1000, true);
   }
 
+  // Өөр зураг руу шилжих: задарсан бол эхлээд хуйлж (1 сек), дараа нь шинэ зургийг задална
+  switchTo(c) {
+    if (!c || c === this.content || this.closing?.next === c) return;
+    this.preload(c);
+    if (this.k <= 0.001) { this._setContent(c); return; }
+    this.closing = { next: c, t0: performance.now() / 1000, k0: this.k };
+  }
+
   // Бүсийн маск (тухайн өнгөөр будсан) ба зөөлөн гэрэл (бүдгэрүүлсэн, 1/4 хэмжээ)
-  _regionMask(r) {
-    const c = document.createElement('canvas'); c.width = this.IW; c.height = this.IH;
-    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(this.img, 0, 0);
+  _regionMask(r, img) {
+    const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
     const d = x.getImageData(0, 0, c.width, c.height), p = d.data, test = RULES[r.rule], [cr, cg, cb] = hexRgb(r.color);
     for (let i = 0; i < p.length; i += 4) {
       const on = test(p[i], p[i + 1], p[i + 2]);
@@ -73,7 +108,7 @@ export class MapBoard {
 
   // ---------- 3D самбар ----------
   createRig() {
-    const { W, H, top } = this, z = 0;
+    const { W, top } = this, z = 0;
     const g = new THREE.Group(); g.name = 'MapBoard'; g.position.set(this.bx, 0, this.z);   // дүрээс баруун тийш (x), хойш (z)
     const lac = new THREE.MeshStandardMaterial({ color: 0x7a1e14, roughness: 0.45, metalness: 0.05 });   // улаан лак
     const wood = new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.6 });
@@ -102,7 +137,7 @@ export class MapBoard {
     const topRod = rod(); topRod.position.set(0, top, z); g.add(topRod);
     const bottom = rod(); g.add(bottom);
     const mount = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.08, 1).translate(0, -0.5, 0), silk); mount.position.set(0, top, z); g.add(mount);
-    const map = new THREE.Mesh(new THREE.PlaneGeometry(W, H).translate(0, -H / 2, 0), new THREE.MeshBasicMaterial({ map: this.tex, toneMapped: false }));
+    const map = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0), new THREE.MeshBasicMaterial({ map: this.tex, toneMapped: false }));
     map.position.set(0, top - 0.05, z + 0.003); g.add(map);
     g.traverse((o) => { if (o.isMesh && o !== map && o !== mount) o.castShadow = true; });
     g.userData = { map, mount, bottom };
@@ -114,9 +149,15 @@ export class MapBoard {
 
   _applyRig(g, k) {
     const u = g.userData, kk = Math.max(0.002, k);
-    u.map.scale.y = kk;
-    u.mount.scale.y = this.H * kk + 0.1;
-    u.bottom.position.set(0, this.top - 0.1 - this.H * kk, 0);
+    u.map.scale.set(this.Wm, this.Hm * kk, 1);
+    u.mount.scale.y = this.Hm * kk + 0.1;
+    u.bottom.position.set(0, this.top - 0.1 - this.Hm * kk, 0);
+  }
+  _setK(k) {
+    this.k = k;
+    const e = ease(k), kk = Math.max(0.002, e);
+    this.rigs.forEach((g) => this._applyRig(g, e));
+    this.tex.repeat.set(1, kk); this.tex.offset.set(0, 1 - kk);
   }
 
   // ---------- Зураг авалт ----------
@@ -147,13 +188,19 @@ export class MapBoard {
   update(dt, sel, playing) {
     if (!this.cfg || !this.img || !this.rigs.size) return;
     const now = performance.now() / 1000;
-    if (playing && !this.open) { this.open = true; this._openT = now; }
-    if (this.open && this.k < 1) {
-      this.k = Math.min(1, (now - this._openT) / 1.8);   // бодит цагаар (удаан төхөөрөмжид ч 1.8 сек)
-      const k = ease(this.k);
-      this.rigs.forEach((g) => this._applyRig(g, k));
-      this.tex.repeat.set(1, Math.max(0.002, k)); this.tex.offset.set(0, 1 - Math.max(0.002, k));
+    if (sel?.content) this.switchTo(sel.content);
+    if (this.closing) {   // хуйлж байна (1 сек), дуусмагц шинэ зураг тавьж дахин задална
+      const c = this.closing;
+      this._setK(Math.max(0, c.k0 * (1 - (now - c.t0) / 1.0)));
+      if (this.k <= 0 && !c.busy) {
+        c.busy = true;
+        this._setContent(c.next).then(() => { if (this.closing === c) { this.closing = null; this._openT = performance.now() / 1000; } });
+      }
+      if (now - this._drawn >= 1 / 30) this.draw(now);
+      return;
     }
+    if (playing && !this.open) { this.open = true; this._openT = now; }
+    if (this.open && this.k < 1) this._setK(Math.min(1, (now - this._openT) / 1.8));   // бодит цагаар (удаан төхөөрөмжид ч 1.8 сек)
     if (sel) this.setShot(sel.shot, sel.key);
     if (now - this._drawn < 1 / 30) return;   // 30 fps хангалттай
     this.draw(now);
@@ -181,7 +228,7 @@ export class MapBoard {
   }
 
   draw(now, force) {
-    const { ctx, canvas: cv, img, IW, IH, cfg } = this;
+    const { ctx, canvas: cv, img, IW, IH } = this, cfg = this.content;
     if (!img) return;
     const CH = cv.height;
     const dt = Math.min(0.5, now - (this._drawn || now)); this._drawn = now;

@@ -17,7 +17,18 @@ createServer(async (req, res) => {
   if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
   try {
     const data = await readFile(file);
-    res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream' }).end(data);
+    const type = types[extname(file)] || 'application/octet-stream';
+    // Range: бичлэгийн дундаас тоглуулах (seek) — GitHub Pages-тэй адил
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (m && (m[1] || m[2])) {
+      let a = m[1] ? Number(m[1]) : data.length - Number(m[2]), b = m[1] && m[2] ? Number(m[2]) : data.length - 1;
+      b = Math.min(b, data.length - 1);
+      if (a > b || a >= data.length) { res.writeHead(416, { 'Content-Range': `bytes */${data.length}` }).end(); return; }
+      res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${a}-${b}/${data.length}`, 'Content-Length': b - a + 1 })
+        .end(data.subarray(a, b + 1));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': data.length }).end(data);
   } catch {
     res.writeHead(404).end('Not found');
   }
