@@ -14,6 +14,16 @@
   "hand_radius": 0.10,
   "hand_sharpen": 0.6,
   "bad_color": {"z_min": 1.5, "lum_min": 0.55, "sat_max": 0.12},
+  "roundels": {
+    "_comment": "Мөрний дугуй хээ: swatch = зүүн дээд буланд цэвэр хээний дээж (төв, радиус px); stamps = хажуугийн зураг дахь мөрний хээний төв/радиус (зургийн px) — тэндээс 3D төвийг олж, дээжийг нэг удаа наана. clear = радиусын хэдэн дахин хүртэл хээний хэлтэрхийг шараар будах.",
+    "swatch": {"center": [84, 122], "radius": 59},
+    "stamps": [
+      {"view": "his_left", "center": [723, 253], "radius": 44},
+      {"view": "his_right", "center": [889, 254], "radius": 44}
+    ],
+    "clear": 1.35,
+    "clear_top": 1.8
+  },
   "views": [
     {"name": "front", "rect": [30, 60, 445, 765], "dir": [0, -1, 0], "right": [1, 0, 0], "yaw_range": [0, 0], "reference": true},
     {"name": "three_quarter", "rect": [398, 60, 628, 765], "dir": [0.7071, -0.7071, 0], "right": [0.7071, 0.7071, 0], "yaw_range": [-15, 15], "fit": "color", "z_min": 1.47, "head_power": 10, "head_exclude_front": 0.75},

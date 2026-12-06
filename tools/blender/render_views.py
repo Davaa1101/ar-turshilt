@@ -13,6 +13,8 @@ ap.add_argument("--yaws", default="0,90,180,270")
 ap.add_argument("--px", type=int, default=360, help="нэг зургийн өргөн (өндөр = 2x)")
 ap.add_argument("--zoom", type=float, default=1.0)
 ap.add_argument("--center-z", type=float, default=-1, help="камерын төвийн өндөр (м); -1 бол дүрийн гол")
+ap.add_argument("--el", type=float, default=0, help="камерын өндөрлөг (градус): 40 бол дээрээс доош харна (мөр, малгай)")
+ap.add_argument("--center-x", type=float, default=0, help="камерын төвийн X (м): мөр рүү ойртоход")
 args = ap.parse_args(argv)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -39,8 +41,9 @@ cam = bpy.data.objects.new("cam", cam_data); sc.collection.objects.link(cam); sc
 paths = []
 for i, y in enumerate(float(v) for v in args.yaws.split(",")):
     a = math.radians(y)
-    d = Vector((math.sin(a), -math.cos(a), 0))          # загвараас камер руу
-    cam.location = Vector((0, 0, cz)) + d * 6
+    e = math.radians(args.el)
+    d = Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))   # загвараас камер руу
+    cam.location = Vector((args.center_x, 0, cz)) + d * 6
     cam.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
     p = os.path.abspath(f"{args.out}.{i}.png"); sc.render.filepath = p
     bpy.ops.render.render(write_still=True); paths.append(p)

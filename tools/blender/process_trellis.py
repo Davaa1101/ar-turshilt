@@ -514,6 +514,84 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         keep = np.clip((0.16 - lum(old)) / 0.06, 0, 1) * np.clip((lum(new) - lum(old) - 0.12) / 0.1, 0, 1)
         base[iy, ix, :3] = new * (1 - keep[:, None]) + old * keep[:, None]
         print(f"[views] kept {int((keep > 0.5).sum())} dark texels (hat/shoes)")
+    rd = cfg.get("roundels")
+    if rd:
+        # Мөрний дугуй хээ: урд, хажуу, ар зураг бүрт мөрний хээ өөр газар зурагдсан тул тусгалаар 2–3 хуулбар нь
+        # бие биенээсээ зөрж, хагарсан/давхардсан хээ гардаг. Хажуугийн зургаас хээний төв, радиусыг авч, дээжийн
+        # (swatch) цэвэр хээг гадаргуугийн дагуу (3D зай + нэг гадаргуу эсэхийг геодез замаар) нэг удаа наана,
+        # эргэн тойрных нь хээний хэлтэрхийг дээлийн шараар будна.
+        import heapq
+        ev_ = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get("vertices", ev_); ev_ = ev_.reshape(-1, 2)
+        el_ = np.linalg.norm(V[ev_[:, 0]] - V[ev_[:, 1]], axis=1)
+        nbr = [[] for _ in range(len(V))]
+        for (a_, b_), l_ in zip(ev_.tolist(), el_.tolist()): nbr[a_].append((b_, l_)); nbr[b_].append((a_, l_))
+        tri3 = tv.reshape(-1, 3)[TI[iy, ix]]
+        sw = rd["swatch"]; scx, scy, srad = sw["center"][0], sw["center"][1], sw["radius"]
+        clear = rd.get("clear", 1.3); clear_top = rd.get("clear_top", clear); cmax = max(clear, clear_top)
+        c0_ = base[iy, ix, :3] * 255
+        isr = (c0_[:, 2] < 105) & (c0_[:, 0] - c0_[:, 2] > 60) & (c0_.mean(1) > 90) & (pts[:, 2] > 0.9) & (pts[:, 2] < 1.4)
+        robe_ref = np.median(base[iy[isr], ix[isr], :3], 0)
+        for st in rd["stamps"]:
+            vw = next(v for v in vlist if v["name"] == st["view"]); vc = next(v for v in cfg["views"] if v["name"] == st["view"])
+            x0, y0, x1, y1 = vc["rect"]
+            ccol = st["center"][0] - x0; crow = st["center"][1] - y0
+            if vc.get("mirror"): ccol = (x1 - x0) - 1 - ccol
+            s_ = (ccol - vw["c0"]) / vw["sc"]; z_ = Hm - (crow - vw["t0"]) / vw["sc"]
+            q = vw["r"] * s_; q[2] = z_; q = q + vw["d"] * 3.0
+            hit = bvh.ray_cast(Vector(q), Vector(-vw["d"]), 6.0)[0]
+            if hit is None: print(f"[views] roundel {st['view']}: centre ray missed"); continue
+            c = np.array(hit); Rm = st["radius"] / vw["sc"]
+            if rd.get("snap", "outer") == "outer":
+                # Зурагт гар биеийн хажууд, загварт A-байрлалд — хажуугийн зургийн тааруулга мөрийг урагш шилжүүлдэг.
+                # Хээг тухайн өндөрт мөрний хамгийн гадна цэг дээр (урд, ар хоёр талаас тэнцүү харагдахаар) төвлөрүүлнэ
+                sd = np.sign(c[0])
+                band_ = np.nonzero((np.abs(pts[:, 2] - c[2]) < 0.01) & (pts[:, 0] * sd > 0.1))[0]
+                xm = (pts[band_, 0] * sd).max(); ob = band_[pts[band_, 0] * sd > xm - 0.02]
+                h2 = bvh.ray_cast(Vector((sd * 2.0, float(np.median(pts[ob, 1])), c[2])), Vector((-sd, 0.0, 0.0)), 4.0)[0]
+                if h2 is not None: c = np.array(h2)
+            near = np.linalg.norm(pts - c, axis=1) < 0.03
+            n0 = nrm[near].mean(0); n0 /= np.linalg.norm(n0)
+            eu = np.array([0.0, 0.0, 1.0]) - n0 * n0[2]; eu /= np.linalg.norm(eu)          # зургийн дээш
+            er = vw["r"] - n0 * (vw["r"] @ n0) - eu * (vw["r"] @ eu); er /= np.linalg.norm(er)   # зургийн баруун
+            # Гадаргуугаар (ирмэгийн дагуу) хэр хол вэ — ханцуйн доорх их бие, ханцуйн дотор тал 3D-д ойр ч зам нь хол
+            dist = np.full(len(V), np.inf); heap = []
+            for vi in np.nonzero((np.linalg.norm(V - c, axis=1) < 0.02) & (vn @ n0 > 0.3))[0]:
+                dist[vi] = np.linalg.norm(V[vi] - c); heap.append((dist[vi], vi))
+            heapq.heapify(heap); lim = Rm * cmax * 1.6 + 0.03
+            while heap:
+                dd, a_ = heapq.heappop(heap)
+                if dd > dist[a_] or dd > lim: continue
+                for b_, l_ in nbr[a_]:
+                    if dd + l_ < dist[b_]: dist[b_] = dd + l_; heapq.heappush(heap, (dd + l_, b_))
+            rel = pts - c; L = np.linalg.norm(rel, axis=1); dg = dist[tri3].mean(1); rr = L / Rm
+            # Торны завсар/нугалаас болж геодез зам урт гарах тохиолдолд: нормалийн дагуу гадагш туяа юуг ч мөргөхгүй бол
+            # (дээр нь өөр давхарга байхгүй) гаднах гадаргуу гэж үзнэ
+            face_ok = nrm @ n0 > -0.3
+            outer = np.zeros(len(pts), bool)
+            for j in np.nonzero(face_ok & (rr < cmax))[0]:
+                outer[j] = bvh.ray_cast(Vector(pts[j] + nrm[j] * 0.002), Vector(nrm[j]), 0.10)[0] is None
+            on = face_ok & ((np.isfinite(dg) & (dg < 1.3 * L + 0.02)) | outer)
+            ang = np.arctan2(rel @ eu, rel @ er)
+            k = np.nonzero(on & (rr < 1.0))[0]
+            stamp = sample(S, scx + rr[k] * np.cos(ang[k]) * srad, scy - rr[k] * np.sin(ang[k]) * srad)
+            al = (1 - np.clip((rr[k] - 0.9) / 0.1, 0, 1))[:, None]
+            base[iy[k], ix[k], :3] = base[iy[k], ix[k], :3] * (1 - al) + stamp * al
+            # хээний гадна цагираг: дээлийн шараас ялгаатай (хээний хэлтэрхий) текселийг шар болгоно; бараан хүрээ шугамыг үлдээнэ
+            # мөрний орой (хээнээс дээш, хүзүүвч хүртэл) — ямар ч зураг шууд хардаггүй тул хэлтэрхий, судал их; тэнд илүү өргөн цэвэрлэнэ
+            ce = clear + (clear_top - clear) * np.clip(np.sin(ang), 0, 1)
+            g = np.nonzero(on & (rr >= 0.97) & (rr < ce))[0]
+            cg = base[iy[g], ix[g], :3]; lg = cg.mean(1)
+            frag = (np.abs(cg - robe_ref).mean(1) > rd.get("frag_diff", 0.07)) & (lg > 0.16)
+            fade = np.clip((ce[g] - rr[g]) / (ce[g] - 1.0) * 2, 0, 1)[:, None]      # гадна ирмэг рүү зөөлөн
+            gi_ = g[frag]; base[iy[gi_], ix[gi_], :3] = cg[frag] * (1 - fade[frag]) + robe_ref * fade[frag]
+            print(f"[views] roundel {st['view']}: centre {np.round(c, 3).tolist()}, n {np.round(n0, 2).tolist()}, R {Rm:.3f} m, "
+                  f"{len(k)} texels stamped, {int(frag.sum())} fragment texels cleared")
+            if os.environ.get("ROUNDEL_DEBUG"):
+                inr = rr < 1.0
+                print(f"[views]   inside R: far-by-surface {int((inr & ~(dg < 1.3 * L + 0.02)).sum())} (of them outer {int((inr & ~(dg < 1.3 * L + 0.02) & outer).sum())}), "
+                      f"facing-away {int((inr & ~face_ok).sum())}, skipped {int((inr & ~on).sum())}")
+                m_ = np.nonzero((rr < ce) & ~on)[0]; base[iy[m_], ix[m_], :3] = np.array([1.0, 0.0, 0.0])
+                m_ = np.nonzero(on & (rr >= 0.97) & (rr < ce))[0]; base[iy[m_], ix[m_], :3] = base[iy[m_], ix[m_], :3] * 0.5 + np.array([0, 0.5, 0.5])
     hs = cfg.get("hand_sharpen", 0.0)
     if hs > 0 and hand_core.any():
         # Гарын бүсэд өнгийг арьс / дээл / хүрээ шугам гэсэн 3 бүлэгт ангилж, бүлгийн дундаж руу ойртуулна —
