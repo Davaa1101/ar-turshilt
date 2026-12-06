@@ -363,7 +363,7 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         skin = (B_ > 110) & (R_ - B_ > 25) & (R_ - B_ < 110) & (R_ > G_) & (G_ > B_) & (G_ - B_ > 18)
         Dm = np.zeros(M.shape, np.float32); mm = M.copy()   # зургийн дүрсний ирмэг хүртэлх зай (px, 12 хүртэл)
         for _ in range(12): mm = erode(mm, 1); Dm += mm
-        vlist.append(dict(name=vw["name"], edge_dist=Dm, hand_mask=dilate(grow(erode(skin, 3), dilate(skin, 2)), 6), head_power=vw.get("head_power", cfg.get("power", 4)), hxf=vw.get("head_exclude_front"), zmin=vw.get("z_min"),
+        vlist.append(dict(name=vw["name"], edge_dist=Dm, hand_mask=dilate(grow(erode(skin, 3), dilate(skin, 2)), 6), head_power=vw.get("head_power", cfg.get("power", 4)), hxf=vw.get("head_exclude_front"), zmin=vw.get("z_min"), torso_front=vw.get("torso_front"),
                           C=C, M=Me, d=p["d"], r=p["r"], sc=sc, c0=p["c0"], t0=p["t0"], Mfull=M))
         if vw.get("reference"):
             g = np.nonzero(nrm @ p["d"] > 0.6)[0]
@@ -393,6 +393,10 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
         if vw["zmin"] is not None: wt[pts[:, 2] < vw["zmin"]] = 0   # зөвхөн энэ өндрөөс дээш (ж: 3/4 зураг зөвхөн толгойд)
         if vw["hxf"] is not None:   # толгойд урагш харсан (нүүр, хацар) текселийг хажуугийн зургаар будахгүй
             wt[(pts[:, 2] > cfg.get("head_z", 99.0)) & (nrm @ (R @ np.array([0.0, -1.0, 0.0])) > vw["hxf"])] = 0
+        tf = vw.get("torso_front")
+        if tf:   # {"z": [z0, z1], "cos": c}: хажуугийн зурагт гар өмнөө нийлсэн (загварт хажуудаа) — их биеийн урд талыг
+            # энэ зургаар будвал гар, ханцуйн хүрээ шугам "сүнс гар" болж буудаг тул урагш харсан текселийг алгасна
+            wt[(pts[:, 2] > tf["z"][0]) & (pts[:, 2] < tf["z"][1]) & (nrm @ (R @ np.array([0.0, -1.0, 0.0])) > tf["cos"])] = 0
         col = (pts @ vw["r"]) * vw["sc"] + vw["c0"]; row = vw["t0"] + (Hm - pts[:, 2]) * vw["sc"]
         ok = (wt > 1e-3) & (col >= 0) & (col < w - 1) & (row >= 0) & (row < h - 1)
         ok[ok] = M[row[ok].round().astype(int), col[ok].round().astype(int)]
