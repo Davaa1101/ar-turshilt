@@ -35,6 +35,8 @@ ap.add_argument("--hand-detail", action="store_true", help="гар, нүүрий
 ap.add_argument("--new-hands", action="store_true", help="нийлсэн гарыг устгаад хуруу нь салсан шинэ гар бүтээнэ (Hand ясанд залгана)")
 ap.add_argument("--no-rig", action="store_true", help="яс/ам/animation хийхгүй, зөвхөн текстуртай тор гаргана (Mixamo-д)")
 ap.add_argument("--fbx", default="", help="--no-rig үед FBX (текстур шигтгэсэн) мөн гаргана")
+ap.add_argument("--hat-wings", type=float, default=0.0, help="Сүн улсын малгайн хоёр далавчийн нийт урт (м), ж: 1.0 (0 = үгүй)")
+ap.add_argument("--wing-drop", type=float, default=0.17, help="далавч малгайн оройгоос хэр доор (м)")
 ap.add_argument("--arms", action="store_true", help="гарын яс (мөр-тохой-бугуй-гар) нэмж, гар хөдөлгөсөн Idle/Talk/Wave animation хийнэ (A-байрлалтай загварт)")
 args = ap.parse_args(argv)
 
@@ -219,6 +221,11 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
     S = np.empty(W_ * H_ * 4, np.float32); src.pixels.foreach_get(S)
     S = S.reshape(H_, W_, 4)[::-1, :, :3].copy()                                                     # мөр 0 = дээд (зургийн пиксел)
     bg = np.array(cfg.get("bg", [226, 226, 218]), np.float32) / 255
+    mask_img = None
+    if cfg.get("mask"):   # дүрийн хуудастай ижил хэмжээтэй хар/цагаан маск (цагаан = дүрс)
+        mi = bpy.data.images.load(os.path.abspath(cfg["mask"])); mw_, mh_ = mi.size
+        MM = np.empty(mw_ * mh_ * 4, np.float32); mi.pixels.foreach_get(MM)
+        mask_img = MM.reshape(mh_, mw_, 4)[::-1, :, 0] > 0.5
 
     def grow(m, allowed):          # m-ээс allowed дотор тархах (flood fill)
         while True:
@@ -304,7 +311,12 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
     for vw in cfg["views"]:
         x0, y0, x1, y1 = vw["rect"]; C = S[y0:y1, x0:x1]
         if vw.get("mirror"): C = C[:, ::-1].copy()   # зурагт буруу тал руу харсан профайлыг толин тусгалаар нөгөө тал болгоно
-        M = figure_mask(C); Me = erode(M, 2)
+        if mask_img is not None:   # дүрсний маскийг урьдчилан бэлдсэн (цагаан дээл саарал дэвсгэрээс өнгөөр ялгарахгүй)
+            M = mask_img[y0:y1, x0:x1].copy()
+            if vw.get("mirror"): M = M[:, ::-1].copy()
+        else:
+            M = figure_mask(C)
+        Me = erode(M, 2)
         rows = np.nonzero(M.any(1))[0]; top, bot = rows[0], rows[-1]
         sc = (bot - top) / Hm                                                        # пиксел / метр
         d0 = R @ np.array(vw["dir"], float); r0 = R @ np.array(vw["right"], float)    # TRELLIS-ийн оролтын зургийн хүрээнээс
@@ -446,12 +458,17 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
             if cf:
                 # Биеийн хонхор (ханцуй-биеийн завсар): ойрын цэгээс авахад "шат" шиг судал гардаг тул дээлийн
                 # дундаж шар өнгийг бага зэрэг бараан (сүүдэр) болгож будна; хар (малгай, гутал), хөх (бүс) хэсгийг хэвээр
-                rp = pure[good] * 255; isr = (rp[:, 2] < 105) & (rp[:, 0] - rp[:, 2] > 60)
-                if isr.sum() > 100:
-                    robe_ref = np.median(pure[good][isr], 0) * cf
-                    body_z = (pts[:, 2] > 0.15) & (pts[:, 2] < cfg.get("head_z", 1.47) - 0.05)
-                    use = body_z & (fill.mean(1) > 0.12) & (fill[:, 0] > fill[:, 2] + 0.05) & ~near_hand
-                    fill = fill.copy(); fill[use] = robe_ref
+                body_z = (pts[:, 2] > 0.15) & (pts[:, 2] < cfg.get("head_z", 1.47) - 0.05)
+                if cfg.get("robe_color"):   # дээлийн өнгийг тохиргоонд өгсөн (жишээ нь цагаан дээл)
+                    rc = np.array(cfg["robe_color"], float) / 255
+                    use = body_z & (np.abs(fill - rc).max(1) < 0.22) & ~near_hand
+                    fill = fill.copy(); fill[use] = rc * cf
+                else:
+                    rp = pure[good] * 255; isr = (rp[:, 2] < 105) & (rp[:, 0] - rp[:, 2] > 60)
+                    if isr.sum() > 100:
+                        robe_ref = np.median(pure[good][isr], 0) * cf
+                        use = body_z & (fill.mean(1) > 0.12) & (fill[:, 0] > fill[:, 2] + 0.05) & ~near_hand
+                        fill = fill.copy(); fill[use] = robe_ref
             base[iy, ix, :3] = base[iy, ix, :3] * conf[:, None] + fill * (1 - conf[:, None])
         if cfg.get("belt_guard"):
             # Бүс зөвхөн их биеийн гадаргуу дээр (бүсэлхийн өндөрт хамгийн дотор давхарга) байна. Зурагт бүс харагдах газар
@@ -930,6 +947,27 @@ bpy.ops.object.shade_smooth()
 mouth.parent = rig; mouth.parent_type = "BONE"; mouth.parent_bone = "Head"
 mouth.matrix_world = Matrix.Translation((hx, my - 0.004, mz)) @ Matrix.Diagonal((1, 1, 0.15, 1))
 print(f"[trellis] head center ({hx:.3f},{hy:.3f}), mouth at z={mz:.3f}, y={my:.3f}")
+
+# --- 5а. Сүн улсын малгайн (展脚幞头) урт шулуун далавч: нарийн тул зургаас-3D загвар бүтээж чаддаггүй — оролтоос
+#     хасаад энд тусад нь нэмнэ. Малгайн оройгоос --wing-drop м доор, малгайн ар талаас хоёр тийш, Head ястай хамт.
+if args.hat_wings > 0:
+    zt = V[:, 2].max(); zw = zt - args.wing_drop
+    band = V[(np.abs(V[:, 2] - zw) < 0.025) & (np.abs(V[:, 0] - hx) < 0.14)]
+    yb = band[:, 1].max() if len(band) else hy + 0.08                       # малгайн ар (Blender-д ар = +Y)
+    wmat = bpy.data.materials.new("HatWing"); wmat.use_nodes = True
+    wb = next(n for n in wmat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    wb.inputs["Base Color"].default_value = (0.012, 0.012, 0.014, 1); wb.inputs["Roughness"].default_value = 0.5
+    L = args.hat_wings / 2
+    for s, tag in ((1, "L"), (-1, "R")):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0))
+        w = bpy.context.active_object; w.name = f"HatWing_{tag}"
+        w.scale = (L, 0.007, 0.022); bpy.ops.object.transform_apply(scale=True)
+        bv = w.modifiers.new("bevel", "BEVEL"); bv.width = 0.003; bv.segments = 2
+        bpy.ops.object.modifier_apply(modifier=bv.name)
+        w.data.materials.append(wmat)
+        w.parent = rig; w.parent_type = "BONE"; w.parent_bone = "Head"
+        w.matrix_world = Matrix.Translation((hx + s * L / 2, yb - 0.012, zw))   # дотор тал нь малгай дотор нуугдана
+    print(f"[trellis] hat wings: span {args.hat_wings:.2f} m at z={zw:.3f}, y={yb:.3f}")
 
 # --- 5б. Хурц наалт (decal): лавлагаа зургаас тайрсан хээ/бүсийг урдаас биеийн гадаргуу дээр тусгана (Shrinkwrap)
 if args.decals:
