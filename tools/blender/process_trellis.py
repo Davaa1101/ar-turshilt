@@ -488,7 +488,7 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
             if front_blue.sum() > 50:
                 zb = np.median(pts[front_blue, 2])
                 lum_ = cols.mean(1); sat_ = cols.max(1) - cols.min(1)
-                zone = np.abs(pts[:, 2] - zb) < 0.07
+                zone = np.abs(pts[:, 2] - zb) < bgc_.get("zone", 0.07)   # бүсний өндрөөс дээш/доош (м)
                 cool = (c255[:, 2] >= c255[:, 0] - 5) & (lum_ > 0.3)          # саарал/хөхөвтөр (дээл үргэлж улаан > хөх)
                 belt_like = zone & (blue if red_belt else (blue | ((lum_ > 0.6) & (sat_ < 0.18)) | cool))
                 # Бүсний өнгөтэй цэгүүдийг 1 см-ийн торонд 3D-д холбоост хэсгүүдэд хуваана: жинхэнэ бүс нь бүсэлхийг тойрсон
@@ -513,7 +513,7 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
                 small = [m for m in comps if len(m) < cfg.get("belt_min_frac", 0.15) * big]
                 out_ = bi[np.concatenate(small)] if small else np.array([], int)
                 # зурагт бүс төвөөс ~0.19 м хүртэл л байдаг; түүнээс гадагш, урагш хардаггүй бүсний өнгө = ханцуй дээр буусан
-                side_ = np.nonzero(belt_like & (np.abs(pts[:, 0]) > bgc_.get("halfwidth", cfg.get("belt_halfwidth", 0.16))) & (fnrm[:, 1] > -0.3))[0]
+                side_ = np.nonzero(belt_like & (np.abs(pts[:, 0]) > bgc_.get("halfwidth", cfg.get("belt_halfwidth", 0.16))) & ((fnrm[:, 1] > -0.3) | red_belt))[0]   # улаан бүс урдаа ч их биеэс гадна байдаггүй
                 out_ = np.union1d(out_, side_)
                 if red_belt and len(out_):
                     # хассан бүсний хэсгийн бараан хүрээ шугам (1.5 см дотор, ханцуйн тал) — үлдвэл хоосон "хүрээ" харагдана
@@ -521,7 +521,7 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
                     kd_ = _KD(len(out_))
                     for j_, i_ in enumerate(out_): kd_.insert(pts[i_], j_)
                     kd_.balance()
-                    cand_ = np.nonzero(zone & (lum_ < 0.55) & (np.abs(pts[:, 0]) > bgc_.get("halfwidth", 0.16)) & (fnrm[:, 1] > -0.3))[0]
+                    cand_ = np.nonzero(zone & (lum_ < 0.55) & (np.abs(pts[:, 0]) > bgc_.get("halfwidth", 0.16)))[0]
                     rim_ = np.array([i_ for i_ in cand_ if kd_.find(pts[i_])[2] < 0.015], int)
                     out_ = np.union1d(out_, rim_)
                 if len(out_):

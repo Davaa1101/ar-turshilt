@@ -8,7 +8,7 @@
   "fallback_mode": "nearest",
   "head_z": 1.52,
   "robe_color": [240, 240, 230],
-  "belt_guard": {"color": "red", "halfwidth": 0.27},
+  "belt_guard": {"color": "red", "halfwidth": 0.27, "zone": 0.14},
   "torso_clean": {"z": [0.7, 1.4], "arm": 0.3, "side": 0.3, "inner": 0.25, "flank": [0.15, 0.28], "front_max": 0.75, "drop": 0.08, "shade": 0.94},
   "edge_guard": [2, 9],
   "crease_fill": 0.9,
