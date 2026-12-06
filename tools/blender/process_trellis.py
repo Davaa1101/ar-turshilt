@@ -592,6 +592,27 @@ def project_views(obj, R, cfg_path, Hm, debug_dir=""):
                       f"facing-away {int((inr & ~face_ok).sum())}, skipped {int((inr & ~on).sum())}")
                 m_ = np.nonzero((rr < ce) & ~on)[0]; base[iy[m_], ix[m_], :3] = np.array([1.0, 0.0, 0.0])
                 m_ = np.nonzero(on & (rr >= 0.97) & (rr < ce))[0]; base[iy[m_], ix[m_], :3] = base[iy[m_], ix[m_], :3] * 0.5 + np.array([0, 0.5, 0.5])
+    bt_ = cfg.get("boots")
+    if bt_:
+        # Гутал: хар түрий + цагаан ул. Хөлийн хурууны орой, өсгий дээшээ/доошоо харсан тул ямар ч зураг шууд хардаггүй —
+        # зургийн цагаан ул, шалны саарал шугам, дэвсгэр тэнд саарал толбо болж буудаг. Өнгөгүй (хар/саарал/цагаан)
+        # текселийг шалнаас өндрөөр нь ул (sole_h-аас доош) ба түрий гэж хувааж, түрийн цайвар толбыг гутлын хараар,
+        # улыг нэг жигд цагаан өнгөөр будна. Дээлийн шар, ягаан энгэр өнгөтэй тул хөндөхгүй.
+        cols = base[iy, ix, :3]; lum_ = cols.mean(1); sat_ = cols.max(1) - cols.min(1)
+        zf = pts[:, 2].min()
+        cand = (pts[:, 2] < zf + bt_.get("z_max", 0.15)) & (sat_ < bt_.get("sat_max", 0.12))
+        h_ = pts[:, 2] - zf; sh = bt_.get("sole_h", 0.02)
+        sole = cand & (h_ < sh); upper = cand & (h_ >= sh)
+        dark = upper & (lum_ < 0.22)
+        if dark.sum() > 50 and (sole & (lum_ > 0.5)).sum() > 20:
+            black = np.median(cols[dark], 0); white = np.median(cols[sole & (lum_ > 0.5)], 0)
+            t_ = np.clip((lum_ - 0.18) / 0.12, 0, 1)[:, None]                    # цайвар толбо -> хар (зөөлөн ирмэгтэй)
+            u_ = np.nonzero(upper)[0]; base[iy[u_], ix[u_], :3] = cols[u_] * (1 - t_[u_]) + black * t_[u_]
+            s_ = np.nonzero(sole)[0]; base[iy[s_], ix[s_], :3] = white
+            print(f"[views] boots: floor z={zf:.3f}, {len(u_)} upper texels ({int((t_[u_, 0] > 0.5).sum())} light spots -> black "
+                  f"{np.round(black * 255).astype(int).tolist()}), {len(s_)} sole texels -> {np.round(white * 255).astype(int).tolist()}")
+            if os.environ.get("BOOT_DEBUG"):
+                base[iy[s_], ix[s_], :3] = np.array([0.0, 1.0, 1.0]); base[iy[u_], ix[u_], :3] = np.array([1.0, 0.0, 1.0]) * 0.5 + base[iy[u_], ix[u_], :3] * 0.5
     hs = cfg.get("hand_sharpen", 0.0)
     if hs > 0 and hand_core.any():
         # Гарын бүсэд өнгийг арьс / дээл / хүрээ шугам гэсэн 3 бүлэгт ангилж, бүлгийн дундаж руу ойртуулна —

@@ -24,6 +24,7 @@
     "clear": 1.35,
     "clear_top": 1.8
   },
+  "boots": {"z_max": 0.15, "sole_h": 0.02, "sat_max": 0.12},
   "views": [
     {"name": "front", "rect": [30, 60, 445, 765], "dir": [0, -1, 0], "right": [1, 0, 0], "yaw_range": [0, 0], "reference": true},
     {"name": "three_quarter", "rect": [398, 60, 628, 765], "dir": [0.7071, -0.7071, 0], "right": [0.7071, 0.7071, 0], "yaw_range": [-15, 15], "fit": "color", "z_min": 1.47, "head_power": 10, "head_exclude_front": 0.75},
