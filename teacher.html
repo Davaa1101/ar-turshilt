@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Багшийн удирдлага</title>
+<meta name="description" content="Ангийн бүх Quest шил, таблетын хичээлийг зэрэг эхлүүлэх, зогсоох">
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+  :root { --bg: #15171c; --card: #1f1d1a; --line: #34312c; --text: #f1eee8; --muted: #b9b2a6; --accent: #ef6b2c; --gold: #ffcf7a; --ok: #5cc98a; --warn: #ffb35c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px 16px 40px; display: grid; gap: 16px; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  h1 small { display: block; color: var(--muted); font-weight: 400; font-size: .9rem; margin-top: 2px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+  .card h2 { font-size: 1rem; margin: 0 0 10px; color: var(--gold); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  button { border: 0; border-radius: 999px; padding: 12px 20px; font: 600 1rem system-ui, sans-serif; color: #fff; background: rgba(255,255,255,.1); cursor: pointer; }
+  button.main { background: var(--accent); min-width: 170px; font-size: 1.1rem; }
+  button:disabled { opacity: .45; cursor: default; }
+  .code { font: 700 2.2rem/1 ui-monospace, Consolas, monospace; letter-spacing: .12em; color: var(--gold); }
+  .url { font: 600 1.05rem ui-monospace, Consolas, monospace; word-break: break-all; background: #0f1013; border-radius: 10px; padding: 10px 12px; }
+  .qr { background: #fff; border-radius: 10px; padding: 6px; line-height: 0; width: 132px; }
+  .qr svg { width: 120px; height: 120px; }
+  .grid2 { display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: start; }
+  @media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
+  .stat { display: flex; gap: 18px; flex-wrap: wrap; font-size: 1.05rem; }
+  .stat b { font-size: 1.6rem; display: block; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--warn); margin-right: 6px; vertical-align: middle; }
+  .dot.ok { background: var(--ok); }
+  #cap { min-height: 4.6em; }
+  #cap .h { color: var(--gold); font-weight: 700; font-size: .95rem; }
+  #cap .s { font-size: 1.15rem; }
+  .bar { height: 8px; background: rgba(255,255,255,.1); border-radius: 99px; overflow: hidden; margin-top: 10px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+  label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
+  ol { margin: 0; padding-left: 20px; color: var(--muted); }
+  ol b { color: var(--text); }
+  .err { color: var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Багшийн удирдлага<small>Ли Юань — Тан улс · ангийн бүх шил, таблет зэрэг явна</small></h1>
+
+  <section class="card">
+    <h2>1. Ангийн код</h2>
+    <div class="grid2">
+      <div>
+        <div class="row"><span class="code" id="code">····</span><button id="newCode">Шинэ код</button></div>
+        <p style="margin:10px 0 6px;color:var(--muted)">Шил, таблет бүр дээр энэ хаягийг нээнэ (Quest-д хавчуурга болгож хадгалвал дараа нь шууд нээгдэнэ):</p>
+        <div class="url" id="url"></div>
+        <p id="netState" style="margin:8px 0 0"><span class="dot"></span>Холбогдож байна…</p>
+      </div>
+      <div class="qr" id="qr" title="Таблет, утсаар уншуулна"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Төхөөрөмжүүд</h2>
+    <div class="stat">
+      <div><b id="nAll">0</b>холбогдсон</div>
+      <div><b id="nQuest">0</b>Quest шил</div>
+      <div><b id="nCal">0</b>байрлал тохируулсан</div>
+    </div>
+    <div class="row" style="margin-top:12px"><button id="recal">Бүх шилийг дахин тохируулах</button></div>
+  </section>
+
+  <section class="card">
+    <h2>3. Хичээл</h2>
+    <div id="cap"><div class="h">Хичээл ачаалж байна…</div></div>
+    <div class="bar"><i id="prog"></i></div>
+    <div class="row" style="margin-top:14px">
+      <button id="prev" aria-label="Өмнөх">⏮</button>
+      <button id="play" class="main">▶ Эхлүүлэх</button>
+      <button id="next" aria-label="Дараах">⏭</button>
+      <button id="restart">↻ Эхнээс</button>
+    </div>
+    <div class="row" style="margin-top:14px;gap:22px">
+      <label><input type="checkbox" id="soundHere" checked> Дууг энэ төхөөрөмжөөс (чанга яригч)</label>
+      <label><input type="checkbox" id="soundAll"> Шил, таблет бүрт дуу</label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Бэлтгэл (нэг удаа)</h2>
+    <ol>
+      <li>Шалан дээр скочоор хоёр загалмай наана: <b>A</b> — Ли Юань зогсох цэг, <b>B</b> — A-аас 2 м <b>баруун</b> тийш (сурагчдаас харахад). Газрын зургийн самбар A, B хоёрын хооронд, ард нь гарна.</li>
+      <li>Шил бүр дээр дээрх хаягийг нээж <b>«🥽 Шилээр үзэх»</b> дарна. Удирдлагаараа A тэмдэг рүү чиглүүлж гохоо, дараа нь B рүү чиглүүлж гохоо дарна. Энэ байрлал шилэнд хадгалагдана.</li>
+      <li>Бүгд «байрлал тохируулсан» болмогц <b>▶ Эхлүүлэх</b> дарна. Шилнүүд дуугүй, дуу энэ төхөөрөмжөөс гарна.</li>
+    </ol>
+  </section>
+</main>
+
+<script type="module">
+import { Narrator } from './js/narrator.js';
+import { hostClass } from './js/classroom.js';
+
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+const LESSON = q.get('lesson') || 'lessons/tang.json?v=2';
+const MODEL = q.get('m') || 'liyuananim';
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* */ } };
+
+let room = (q.get('room') || lsGet('ar-turshilt-room') || String(1000 + Math.floor(Math.random() * 9000))).replace(/[^\w-]/g, '');
+let host = null;
+
+const narrator = new Narrator({ onChange: render });
+function state() {
+  const L = narrator.lesson, a = narrator._audio;
+  let t = a ? a.currentTime : 0;
+  if (L) {
+    const n = L.segments.length, s = L.segments[Math.min(narrator.seg, n - 1)];
+    if (narrator.seg >= n) t = s.clip[1];
+    else if (!narrator.playing && s.clip && (t < s.clip[0] - 0.1 || t > s.clip[1] + 0.1)) t = s.clip[0];  // ⏮/⏭ дарсан
+  }
+  return { type: 'state', t, playing: narrator.playing, sound: $('soundAll').checked };
+}
+function render(st) {
+  if (!st) return;
+  const s = st.sentences[Math.max(0, st.activeSentence)] || '';
+  $('cap').innerHTML = `<div class="h">${esc(st.heading || st.title)} · ${st.index}/${st.total}</div><div class="s">${esc(s)}</div>`;
+  $('play').textContent = st.playing ? '⏸ Түр зогсоох' : st.ended ? '↻ Дахин' : st.index > 1 || st.activeSentence > 0 ? '▶ Үргэлжлүүлэх' : '▶ Эхлүүлэх';
+  host?.broadcast();
+}
+setInterval(() => {   // явцын зурвас
+  const L = narrator.lesson, a = narrator._audio;
+  if (!L?.audio || !a) return;
+  const end = L.segments.at(-1).clip[1];
+  $('prog').style.width = Math.min(100, (a.currentTime / end) * 100).toFixed(1) + '%';
+}, 250);
+
+$('play').onclick = () => narrator.toggle();
+$('prev').onclick = () => narrator.prev();
+$('next').onclick = () => narrator.next();
+$('restart').onclick = () => { narrator.stop(); if (narrator._audio) narrator._audio.currentTime = 0; narrator.play(); };
+$('soundHere').onchange = () => narrator.setQuiet(!$('soundHere').checked);
+$('soundAll').onchange = () => host?.broadcast();
+$('recal').onclick = () => host?.send({ type: 'recalibrate' });
+$('newCode').onclick = () => { lsSet('ar-turshilt-room', String(1000 + Math.floor(Math.random() * 9000))); location.href = location.pathname; };
+
+function showRoom() {
+  $('code').textContent = room;
+  const url = new URL(`./?m=${MODEL}&room=${room}`, location.href).href;
+  $('url').textContent = url;
+  if (window.qrcode) { const qr = qrcode(0, 'M'); qr.addData(url); qr.make(); $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
+}
+function net(text, ok) { $('netState').innerHTML = `<span class="dot ${ok ? 'ok' : ''}"></span>${text}`; }
+
+lsSet('ar-turshilt-room', room);
+showRoom();
+try {
+  await narrator.load(LESSON);
+} catch { $('cap').innerHTML = '<div class="h err">Хичээл ачаалж чадсангүй</div>'; }
+try {
+  host = await hostClass(room, {
+    getState: state,
+    onStatus: (s) => {
+      if (s === 'open') net('Бэлэн — төхөөрөмжүүд холбогдож болно', true);
+      else if (s === 'taken') net('Энэ код өөр цонхонд нээлттэй байна — тэр цонхыг хаавал хэдэн секундэд холбогдоно (эсвэл «Шинэ код»).', false);
+      else if (s === 'reconnecting') net('Сүлжээ тасарлаа, дахин холбогдож байна…', false);
+      else net('Сүлжээний алдаа (' + s + '). Интернет холболтоо шалгана уу.', false);
+    },
+    onDevices: (list) => {
+      $('nAll').textContent = list.length;
+      $('nQuest').textContent = list.filter((d) => d.device === 'Quest').length;
+      $('nCal').textContent = list.filter((d) => d.calibrated).length;
+    },
+  });
+} catch { net('Холболтын сан (PeerJS) ачаалж чадсангүй. Интернет холболтоо шалгана уу.', false); }
+if (q.has('debug')) window.__t = { narrator, get host() { return host; }, state };
+</script>
+</body>
+</html>

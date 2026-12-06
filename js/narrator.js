@@ -125,7 +125,7 @@ export class Narrator {
     const a = this._ensureAudio(), src = new URL(this.lesson.audio, document.baseURI).href;
     if (a.src !== src) a.src = src;
     a.muted = true;
-    a.play().then(() => { if (!this.playing) a.pause(); a.muted = false; }).catch(() => { a.muted = false; });
+    a.play().then(() => { if (!this.playing) a.pause(); a.muted = !!this.quiet; }).catch(() => { a.muted = !!this.quiet; });
   }
   pause() { this.playing = false; this._halt(); this._emit(); }
   toggle() { this.playing ? this.pause() : this.play(); }
@@ -133,6 +133,34 @@ export class Narrator {
   next() { this._jump(this.seg + 1); }
   prev() { this._jump(this.part > 0 ? this.seg : this.seg - 1); }
   setMuted(m) { this.muted = m; if (this.playing) { this._halt(); this._speakCurrent(); } this._emit(); }
+  // Дуугүй ч бичлэгийн цагаар явна (ангид дууг ганц чанга яригчаас гаргаж, шилнүүд зөвхөн дүрс, хадмал харуулна)
+  setQuiet(q) { this.quiet = !!q; if (this._audio) this._audio.muted = this.quiet; }
+
+  // Багшийн төхөөрөмжөөс ирсэн төлөвт тааруулна: бичлэгийн t секунд, тоглож байгаа эсэх.
+  // Зөрүү 0.35 сек-ээс бага бол юу ч хийхгүй (тасалдалгүй), их бол тухайн segment/өгүүлбэрт үсэрнэ.
+  syncTo(t, playing) {
+    const L = this.lesson;
+    if (!L?.audio) return;
+    const segs = L.segments;
+    let si = segs.findIndex((s) => s.clip && t < s.clip[1]);
+    if (si < 0) si = segs.length - 1;
+    const s = segs[si], cues = s.cues || [];
+    let k = 0;
+    while (k + 1 < cues.length && t >= cues[k + 1][0] - 0.05) k++;
+    if (!playing) {
+      if (this.playing) this.pause();
+      if (this.seg !== si || this.part !== this._headOff(s) + k) { this.seg = si; this.part = this._headOff(s) + k; this._emit(); }
+      if (this._audio && Math.abs(this._audio.currentTime - t) > 0.35) this._audio.currentTime = t;
+      return;
+    }
+    const a = this._audio;
+    if (this.playing && this.mode === 'audio' && si === this.seg && a && !a.paused && Math.abs(a.currentTime - t) < 0.35) return;
+    this.seg = si; this.part = this._headOff(s) + k; this._seekTo = t;
+    this.playing = true;
+    this._halt();
+    this._emit();
+    this._speakCurrent();
+  }
 
   _jump(seg) {
     if (!this.lesson) return;
@@ -224,7 +252,8 @@ export class Narrator {
     const s = segs[this.seg];
     const src = new URL(this.lesson.audio, document.baseURI).href;
     const cue = s.cues?.[Math.max(0, this.part - this._headOff(s))];
-    const from = cue ? cue[0] : s.clip[0];
+    const from = this._seekTo ?? (cue ? cue[0] : s.clip[0]);   // багшийн төлөвт тааруулахад яг тэр агшнаас
+    this._seekTo = null;
     if (a.src !== src) a.src = src;
     a.onended = null;
     a.onerror = () => { if (token === this._token) { this.lesson.audio = null; this._speakCurrent(); } }; // бичлэг олдохгүй бол TTS руу
@@ -265,6 +294,7 @@ export class Narrator {
       this._audio = new Audio();
       this._audio.preload = 'auto';
       this._audio.crossOrigin = 'anonymous';
+      this._audio.muted = !!this.quiet;
     }
     this._unlockAudio();
     return this._audio;
@@ -288,7 +318,7 @@ export class Narrator {
   // ---------- Амны нээлт 0..1 ----------
   level(t) {
     if (!this.speaking) return 0;
-    if (this.mode === 'audio' && this._analyser) {
+    if (this.mode === 'audio' && this._analyser && !this.quiet) {   // дуугүй үед дууны хүч 0 тул дуурайлгана
       this._analyser.getFloatTimeDomainData(this._buf);
       let sum = 0;
       for (let i = 0; i < this._buf.length; i++) sum += this._buf[i] * this._buf[i];

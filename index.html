@@ -74,6 +74,7 @@
   body.has-lesson #bottom .row button.btn { padding: 10px 16px; font-size: .92rem; }
   body.has-lesson #bottom { gap: 8px; }
   #ctrl .meta { font-size: .8rem; color: rgba(255,255,255,.85); background: rgba(0,0,0,.5); border-radius: 999px; padding: 4px 10px; }
+  body.class-mode #ctrl button:not(#lMute) { display: none; }   /* ангийн горимд багш удирдана */
 </style>
 </head>
 <body>
@@ -128,6 +129,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Narrator } from './js/narrator.js';
 import { MapBoard } from './js/mapboard.js';
+import { HMD, isHeadset } from './js/hmd.js';
+import { joinClass } from './js/classroom.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('cam'), hint = $('hint'), arBtn = $('arBtn'), centerBtn = $('centerBtn');
@@ -262,8 +265,32 @@ function renderLesson(st) {
   cap.scrollTop = 0;
   $('lPlay').textContent = st.playing ? '⏸ Түр зогсоох' : st.ended ? '↻ Дахин' : st.index > 1 ? '▶ Үргэлжлүүлэх' : '▶ Ярих';
   $('lMute').textContent = st.muted ? '🔇' : '🔊';
-  $('lMeta').textContent = `${st.index}/${st.total}` + (st.mode && st.playing ? ` · ${MODE_LABEL[st.mode]}` : '');
+  $('lMeta').textContent = `${st.index}/${st.total}` + (ROOM ? ` · ${CLASS_LABEL[classStatus] || ''}` : st.mode && st.playing ? ` · ${MODE_LABEL[st.mode]}` : '');
   instances.forEach((i) => i.setTalking(st.playing));
+  if (hmd?.active) hmd.setCaption(st, ROOM ? CLASS_LABEL[classStatus] : '');
+}
+
+// ---------------- Ангийн горим (?room=КОД): багшийн хуудас (teacher.html) бүх төхөөрөмжийг зэрэг удирдана ----------------
+const ROOM = (new URLSearchParams(location.search).get('room') || '').replace(/[^\w-]/g, '').slice(0, 24);
+const CLASS_LABEL = { waiting: 'Багшийг хайж байна…', connected: 'Багштай холбогдсон ✓', offline: 'Сүлжээ алга — дахин оролдож байна…' };
+let classStatus = '', classLink = null, hmd = null, hmdCalibrated = false;
+const isHMD = isHeadset();
+function sendStatus() {
+  classLink?.send({ type: 'status', device: isHMD ? 'Quest' : isMobile ? 'утас/таблет' : 'компьютер', calibrated: isHMD ? hmdCalibrated : true });
+}
+if (ROOM) {
+  document.body.classList.add('class-mode');
+  narrator.setQuiet(true);   // дууг багшийн төхөөрөмжөөс (чанга яригч); багш шилнүүдэд дуу асааж болно
+  classLink = joinClass(ROOM, {
+    onState: (m) => {
+      if (!narrator.lesson?.audio) return;
+      narrator.setQuiet(!m.sound);
+      narrator.syncTo(m.t + (m.playing ? 0.08 : 0), !!m.playing);   // сүлжээний саатлыг бага зэрэг нөхнө
+    },
+    onCommand: (m) => { if (m.type === 'recalibrate') hmd?.recalibrate(); },
+    onStatus: (s) => { classStatus = s; renderLesson(narrator.state()); },
+  });
+  classLink.onOpen = sendStatus;
 }
 $('lPlay').onclick = () => narrator.toggle();
 $('lPrev').onclick = () => narrator.prev();
@@ -274,7 +301,7 @@ async function setupLesson(id) {
   const url = MODELS[id].lesson;
   document.body.classList.toggle('has-lesson', !!url);
   $('markerLink').hidden = !MODELS[id].marker;
-  arBtn.textContent = url ? 'AR-аар тавих' : 'Шалан дээр тавих (AR)';
+  arBtn.textContent = isHMD ? '🥽 Шилээр үзэх' : url ? 'AR-аар тавих' : 'Шалан дээр тавих (AR)';
   if (!url) { narrator.pause(); $('lesson').hidden = true; syncBoard(); return; }
   try {
     await narrator.load(url);
@@ -476,7 +503,7 @@ const up = (e) => { pts.delete(e.pointerId); if (pts.size === 1) lastX = [...pts
 canvas.addEventListener('pointerup', (e) => {
   // Богино дарах (чирээгүй): хичээлтэй дүр бол ярих/зогсох, бусад нь дахин даллана
   if (tap && pts.size === 1 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10 && performance.now() - tap.t < 400) {
-    if (MODELS[current].lesson) narrator.toggle(); else camInst?.play(0);
+    if (MODELS[current].lesson) { if (!ROOM) narrator.toggle(); } else camInst?.play(0);
   }
   tap = null;
   up(e);
@@ -529,6 +556,11 @@ function cameraUnavailable(reason) {
 
 if (isMobile) {
   startCamera();
+} else if (isHMD) {
+  // Quest шил: хөтөч дотор 3D-ээр харагдана; «Шилээр үзэх» дармагц өрөөн дотор (passthrough) гарна
+  document.body.classList.add('nocam');
+  centerBtn.hidden = false;
+  setHint('«🥽 Шилээр үзэх» товчийг дарна уу');
 } else {
   document.body.classList.add('nocam');
   centerBtn.hidden = false;
@@ -553,14 +585,15 @@ const mv = $('mv');
 let xrSupported = false;
 (async () => {
   try { xrSupported = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar')); } catch {}
-  if (xrSupported) { arBtn.hidden = false; return; }
+  if (xrSupported) { arBtn.hidden = false; if (isHMD) arBtn.textContent = '🥽 Шилээр үзэх'; return; }
   const check = () => { if (mv.canActivateAR) arBtn.hidden = false; };
   mv.addEventListener('load', check);
   customElements.whenDefined('model-viewer').then(() => setTimeout(check, 500));
 })();
 
 arBtn.onclick = () => {
-  if (xrSupported) startXR();
+  if (xrSupported && isHMD) startHMD();
+  else if (xrSupported) startXR();
   else { stopCamera(); mv.activateAR(); }
 };
 
@@ -573,6 +606,51 @@ reticle.visible = false;
 scene.add(reticle);
 let hitSource = null;
 const xrInstances = [];
+
+// AR-д тавих "тайз": дүр (+ хичээлд газрын зураг байвал баруун ард нь самбар). center: true бол бүхний гол = эх цэг
+// (утсанд дарсан цэг), false бол дүрийн хөл = эх цэг (шилэнд шалан дээрх A тэмдэг)
+async function buildStage(center) {
+  const inst = instantiate(await loadModel(current));
+  const group = new THREE.Group();
+  group.add(inst.obj);
+  if (camRig) {
+    const st = stageInfo(), r = board.createRig();
+    group.add(r); xrRigs.push(r);
+    if (center) group.position.x = -st.cx;
+    inst.obj.rotation.y = st.yaw;
+  }
+  xrInstances.push(inst);
+  return { group, inst };
+}
+function clearXR() {
+  xrInstances.forEach((i) => i.dispose());
+  xrInstances.length = 0;
+  xrRigs.forEach((r) => board.removeRig(r));
+  xrRigs.length = 0;
+  placed.clear();
+}
+
+// ---------------- Meta Quest шил (js/hmd.js) ----------------
+hmd = new HMD({
+  renderer, scene, camera, narrator, board, classMode: !!ROOM,
+  buildStage: () => buildStage(false),
+  onCalibrated: (ok) => { hmdCalibrated = ok; sendStatus(); },
+  onPlaced: () => {
+    renderLesson(narrator.state());
+    if (!ROOM && MODELS[current].lesson && !narrator.playing) narrator.play();   // ганцаараа үзэхэд шууд ярьж эхэлнэ
+  },
+  onEnd: () => { clearXR(); holder.visible = true; hmdCalibrated = false; sendStatus(); },
+});
+async function startHMD() {
+  try {
+    holder.visible = false;
+    await hmd.start();
+    renderLesson(narrator.state());
+  } catch (e) {
+    holder.visible = true;
+    setHint('Шилний AR эхлүүлж чадсангүй: ' + (e.message || e.name));
+  }
+}
 
 async function startXR() {
   stopCamera(); // ARCore камерыг өөрөө ашиглана
@@ -597,20 +675,12 @@ async function startXR() {
     if (!reticle.visible) return;
     const p = new THREE.Vector3().setFromMatrixPosition(reticle.matrix);
     const cp = new THREE.Vector3().setFromMatrixPosition(renderer.xr.getCamera().matrixWorld);
-    const inst = instantiate(await loadModel(current));
-    const stage = new THREE.Group(); // дүр + (хичээлд газрын зураг байвал) хажуу ард нь самбар; дарсан цэг = бүхний гол
+    const { group, inst } = await buildStage(true);   // дарсан цэг = дүр + самбарын гол
+    const stage = new THREE.Group();
     stage.position.copy(p);
     stage.rotation.y = Math.atan2(cp.x - p.x, cp.z - p.z); // нүүр нь хэрэглэгч рүү
-    const inner = new THREE.Group();
-    inner.add(inst.obj);
-    if (camRig) {
-      const st = stageInfo(), r = board.createRig();
-      inner.add(r); xrRigs.push(r);
-      inner.position.x = -st.cx; inst.obj.rotation.y = st.yaw;
-    }
-    stage.add(inner);
+    stage.add(group);
     placed.add(stage);
-    xrInstances.push(inst);
     inst.play(400); // байрлуулсны дараа даллана
     if (MODELS[current].lesson) {
       if (!narrator.playing) narrator.play(); // байрлуулмагц ярьж эхэлнэ
@@ -620,11 +690,7 @@ async function startXR() {
   session.addEventListener('end', () => {
     hitSource = null;
     reticle.visible = false;
-    xrInstances.forEach((i) => i.dispose());
-    xrInstances.length = 0;
-    xrRigs.forEach((r) => board.removeRig(r));
-    xrRigs.length = 0;
-    placed.clear();
+    clearXR();
     holder.visible = true;
     $('lessonHome').appendChild($('lesson'));
     $('xrOverlay').classList.remove('on');
@@ -638,7 +704,8 @@ $('xrExit').onclick = () => renderer.xr.getSession()?.end();
 
 // ?debug: хөгжүүлэлтийн үед төлөвийг console-оос шалгах
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__ar = { THREE, scene, camera, holder, spin, renderer, mixers, onOrientation, showModel, narrator, instances, board,
+  window.__ar = { THREE, scene, camera, holder, spin, renderer, mixers, onOrientation, showModel, narrator, instances, board, hmd, buildStage,
+    get classLink() { return classLink; },
     get camInst() { return camInst; }, get current() { return current; },
     get gyroOn() { return gyroOn; }, get gyroActive() { return gyroActive; } };
 }
@@ -672,7 +739,10 @@ renderer.setAnimationLoop((t, frame) => {
   const lvl = narrator.level(clock.elapsedTime);
   instances.forEach((i) => i.updateMouth(lvl, dt));
   if (board.rigs.size) board.update(dt, boardShot(), narrator.playing);
-  sun.position.copy(holder.position).add(SUN_OFFSET);
+  if (hmd.active) hmd.update(frame);
+  const sunT = hmd.active && hmd.center ? hmd.center : holder;   // сүүдрийн хүрээг харагдаж буй тайзан дээр
+  sun.target = sunT;
+  sun.position.setFromMatrixPosition(sunT.matrixWorld).add(SUN_OFFSET);
   renderer.render(scene, camera);
 });
 
