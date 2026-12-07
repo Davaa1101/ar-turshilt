@@ -19,7 +19,7 @@ import * as THREE from 'three';
 
 const CW = 1280;          // canvas-ийн өргөн (px)
 const FOCUS_Y = 0.45;     // томруулахад anchor цэг самбарын голоос бага зэрэг дээр
-const ARROW3D_DUR = 2.2;  // ширээн дээрх 3D сум ургах хугацаа (сек)
+const ARROW_DUR = 1.2;    // сум ургах хугацаа (сек) — самбар, ширээ хоёуланд ижил (сум бүрт def.dur)
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -216,7 +216,7 @@ export class MapBoard {
   }
 
   // Ширээний сум: газрын зургийн дээгүүр агаараар нумарч нисэх хоолой (from -> to). Эхнээсээ үзүүр рүүгээ урсаж ургана
-  // (ARROW3D_DUR сек), үзүүрт нь конус; бүрэн зурагдсаны дараа гэрэлт бөмбөлөг сумын дагуу дахин дахин гүйнэ.
+  // (самбарынхтай ижил: def.dur эсвэл ARROW_DUR сек), үзүүрт нь конус; бүрэн зурагдсаны дараа гэрэлт бөмбөлөг сумын дагуу дахин дахин гүйнэ.
   // Оргилын өндөр = хэвтээ уртын 0.35 (5–35 см), def.lift-ээр өөрчилнө. Газрын зураг дээр сүүдэр нь тусна.
   _makeArrow3D(u, def) {
     const S = this._tablePt(u, ...def.from), E = this._tablePt(u, ...def.to);
@@ -262,7 +262,7 @@ export class MapBoard {
         const def = cfg.arrows?.[e.name]; if (!def) continue;
         let A = u.arrowMap.get(e.name);
         if (!A) { A = this._makeArrow3D(u, def); A.content = cfg; u.arrows.add(A.group); u.arrowMap.set(e.name, A); }
-        const dur = def.dur3d || ARROW3D_DUR;
+        const dur = def.dur || ARROW_DUR;   // самбарын хавтгай сумтай ижил хугацаа
         A.set(ease((now - e.t0) / dur), this._alpha(e, now), now - e.t0 - dur);
       }
     }
@@ -491,7 +491,7 @@ export class MapBoard {
         }
       } else if (e.kind === 'arrow' || e.kind === 'route') {
         const def = (e.kind === 'arrow' ? cfg.arrows : cfg.routes)?.[e.name]; if (!def) continue;
-        const p = ease(age / (def.dur || (e.kind === 'arrow' ? 1.2 : 4)));
+        const p = ease(age / (def.dur || (e.kind === 'arrow' ? ARROW_DUR : 4)));
         const pts = (e.kind === 'arrow' ? this._arc(def, p) : this._routeTip(def, p)).map(P);
         ctx.globalAlpha = al; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
         if (def.dash) ctx.setLineDash([20, 14]);
