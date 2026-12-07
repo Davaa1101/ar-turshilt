@@ -4,6 +4,7 @@
 //   Багш → төхөөрөмж: { type: 'state', t, playing, sound }  (секунд тутам + өөрчлөгдөх бүрт)
 //                     { type: 'recalibrate' }               (бүх шилийг A, B тэмдгээр дахин тааруулах)
 //   Төхөөрөмж → багш: { type: 'status', device, calibrated }
+//   Төхөөрөмж → багш → бүгд: { type: 'props', layout }  (Quest-ийн X-ээр байрлуулсан үзмэр; багш хадгалж шинэ төхөөрөмжид дахин илгээнэ)
 const PEERJS = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
 export const PREFIX = 'ar-turshilt-';
 
@@ -57,7 +58,7 @@ export function joinClass(room, { onState, onCommand, onStatus } = {}) {
 }
 
 // Багшийн тал: "ar-turshilt-<код>" нэрээр нээж, холбогдсон бүх төхөөрөмжид төлөв илгээнэ.
-export async function hostClass(room, { getState, onDevices, onStatus } = {}) {
+export async function hostClass(room, { getState, onDevices, onStatus, sticky = {}, onRelay } = {}) {
   const Peer = await loadPeer();
   const conns = new Map();   // conn -> { device, calibrated }
   const report = () => onDevices?.([...conns.values()]);
@@ -79,8 +80,11 @@ export async function hostClass(room, { getState, onDevices, onStatus } = {}) {
     });
     peer.on('connection', (c) => {
       conns.set(c, { device: '?', calibrated: false });
-      c.on('open', () => { c.send(getState()); report(); });
-      c.on('data', (m) => { if (m?.type === 'status') { conns.set(c, { device: m.device || '?', calibrated: !!m.calibrated }); report(); } });
+      c.on('open', () => { c.send(getState()); Object.values(sticky).forEach((m) => { try { c.send(m); } catch { /* */ } }); report(); });
+      c.on('data', (m) => {
+        if (m?.type === 'status') { conns.set(c, { device: m.device || '?', calibrated: !!m.calibrated }); report(); }
+        else if (m?.type === 'props' && m.layout) { sticky.props = m; onRelay?.(m); send(m); }   // бүх төхөөрөмжид
+      });
       c.on('close', () => { conns.delete(c); report(); });
       c.on('error', () => { conns.delete(c); report(); });
     });

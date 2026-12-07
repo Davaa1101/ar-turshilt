@@ -96,12 +96,12 @@
 
 <script type="module">
 import { Narrator } from './js/narrator.js';
-import { hostClass } from './js/classroom.js';
+import { hostClass } from './js/classroom.js?v=2';
 import { BgMusic } from './js/music.js?v=2';
 
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
-const LESSON = q.get('lesson') || 'lessons/tangsong.json?v=7';   // index.html-ийн MODELS.liyuananim.lesson-той ижил байх ёстой (бичлэгийн цаг)
+const LESSON = q.get('lesson') || 'lessons/tangsong.json?v=8';   // index.html-ийн MODELS.liyuananim.lesson-той ижил байх ёстой (бичлэгийн цаг)
 const MODEL = q.get('m') || 'liyuananim';
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -162,8 +162,11 @@ try {
   await narrator.load(LESSON);
 } catch { $('cap').innerHTML = '<div class="h err">Хичээл ачаалж чадсангүй</div>'; }
 try {
+  const propsKey = 'ar-turshilt-props-' + (narrator.lesson?.id || ''), savedProps = (() => { try { return JSON.parse(localStorage.getItem(propsKey) || 'null'); } catch { return null; } })();
   host = await hostClass(room, {
     getState: state,
+    sticky: savedProps ? { props: { type: 'props', layout: savedProps } } : {},   // Quest-ээр байрлуулсан үзмэрийг шинэ төхөөрөмжид
+    onRelay: (m) => lsSet(propsKey, JSON.stringify(m.layout)),
     onStatus: (s) => {
       if (s === 'open') net('Бэлэн — төхөөрөмжүүд холбогдож болно', true);
       else if (s === 'taken') net('Энэ код өөр цонхонд нээлттэй байна — тэр цонхыг хаавал хэдэн секундэд холбогдоно (эсвэл «Шинэ код»).', false);

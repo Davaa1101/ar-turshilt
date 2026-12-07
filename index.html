@@ -129,10 +129,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Narrator } from './js/narrator.js';
 import { MapBoard } from './js/mapboard.js?v=8';
-import { PropStand } from './js/props.js?v=2';
+import { PropStand } from './js/props.js?v=3';
 import { BgMusic } from './js/music.js?v=2';
-import { HMD, isHeadset } from './js/hmd.js?v=3';
-import { joinClass } from './js/classroom.js';
+import { HMD, isHeadset } from './js/hmd.js?v=4';
+import { joinClass } from './js/classroom.js?v=2';
 
 const $ = (id) => document.getElementById(id);
 const video = $('cam'), hint = $('hint'), arBtn = $('arBtn'), centerBtn = $('centerBtn');
@@ -189,7 +189,7 @@ const MODELS = {
   // Хичээл «Тан, Сүн улс» (lessons/tangsong.json): эхлээд Ли Юань, дараа нь самбарын нөгөө талаас Жао Куанжин ярина;
   // яригч солигдоход газрын зураг хуйлагдаж, Сүн улсын зураг задарна
   // Урд нь 3D ширээн газрын зураг (lesson.map.table), Жао Куанжины хажууд Сүн улсын нээлтүүд эргэдэг тавцан дээр (lesson.props, js/props.js)
-  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=7' },
+  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=8' },
   // Жао Куанжин (Сүн улсыг үндэслэгч): дүрийн хуудаснаас Hunyuan3D-2mv + зурагнаас текстур, гарын ястай; малгайн урт далавчийг Blender-т нэмсэн
   zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=5', dist: 3.6, height: 1.85, look: 0.5 },
   // Эрдэмтэн: хуучин гэрэл зураг + видеоны дуугаар (tools/make-scholar.mjs)
@@ -301,7 +301,10 @@ if (ROOM) {
       narrator.setQuiet(!m.sound);
       narrator.syncTo(m.t + (m.playing ? 0.08 : 0), !!m.playing);   // сүлжээний саатлыг бага зэрэг нөхнө
     },
-    onCommand: (m) => { if (m.type === 'recalibrate') hmd?.recalibrate(); },
+    onCommand: (m) => {
+      if (m.type === 'recalibrate') hmd?.recalibrate();
+      else if (m.type === 'props' && m.layout) { props.setLayout(m.layout); saveLayout(m.layout); }   // өөр шилэн дээр байрлуулсан
+    },
     onStatus: (s) => { classStatus = s; renderLesson(narrator.state()); },
   });
   classLink.onOpen = sendStatus;
@@ -367,6 +370,10 @@ async function syncCast() {
 const props = new PropStand(loader);
 // Ярианы ард намуухан эртний хөгжим (lesson.music): яриа энэ төхөөрөмж дээр сонсогдож байх үед л (ангид бол багшийнхаас)
 const music = new BgMusic(() => narrator._ctx);
+// Үзмэрийн байрлал (Quest-ийн X-ээр тавьсан) хичээл тус бүрд хадгалагдана
+const layoutKey = () => 'ar-turshilt-props-' + (narrator.lesson?.id || '');
+function saveLayout(l) { try { localStorage.setItem(layoutKey(), JSON.stringify(l)); } catch { /* хувийн цонх */ } }
+function loadLayout() { try { return JSON.parse(localStorage.getItem(layoutKey()) || 'null'); } catch { return null; } }
 let propRig = null;
 const xrProps = [];
 function propAt() {
@@ -387,7 +394,7 @@ async function syncBoard() {
   if (boardCfg() !== cfg || camRig) return;
   camRig = board.createRig();
   stageG.add(camRig);
-  if (narrator.lesson.props) { props.load(narrator.lesson.props); propRig = props.createRig(); stageG.add(propRig); }
+  if (narrator.lesson.props) { props.load(narrator.lesson.props); props.setLayout(loadLayout()); propRig = props.createRig(); stageG.add(propRig); }
   layoutStage();
   syncCast();
   for (const m of Object.values(narrator.lesson.maps || {})) board.preload(m);   // дараагийн яригчийн зургийг урьдчилан
@@ -722,6 +729,7 @@ hmd = new HMD({
   renderer, scene, camera, narrator, board, props, classMode: !!ROOM,
   buildStage: () => buildStage(false),
   onCalibrated: (ok) => { hmdCalibrated = ok; sendStatus(); },
+  onPropsPlaced: (layout) => { saveLayout(layout); classLink?.send({ type: 'props', layout }); },   // X-ээр байрлуулсан үзмэр
   onPlaced: () => {
     renderLesson(narrator.state());
     if (!ROOM && MODELS[current].lesson && !narrator.playing) narrator.play();   // ганцаараа үзэхэд шууд ярьж эхэлнэ

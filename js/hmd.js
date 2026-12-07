@@ -5,7 +5,9 @@
 // A→B = баруун чиглэл. Quest-ийн бэхэлгээ (anchor) байрлалыг өрөөнд барьж, гажилт гаргахгүй; бэхэлгээ шилэнд хадгалагдаж
 // (persistent anchor) дараа нээхэд дахин тохируулах шаардлагагүй. Хадмал, заавар нь 3D самбар дээр гарна (шилэнд HTML харагдахгүй).
 //
-// Удирдлага: баруун A — ярих/зогсох, B — дараах, зүүн X — өмнөх, Y — дахин тохируулах (ангийн горимд зөвхөн Y).
+// Удирдлага: баруун A — ярих/зогсох, B — дараах, зүүн бариулын товч (thumbstick дарах) — өмнөх, Y — дахин тохируулах,
+// X — үзмэрийн 5 эд зүйлийг (js/props.js) нэг нэгээр нь байрлуулах: дүрүүдийг A, B-ээр тавьсантай адил шалан дээр зааж
+// гохоо дарна; дуусмагц хадгалж, ангийн горимд бүх төхөөрөмжид илгээнэ (onPropsPlaced). Ангийн горимд зөвхөн X, Y.
 // Үзмэрийн эд зүйл (js/props.js) рүү зааход туяа гарна; гохоо дарсаар гараа хажуу тийш хөдөлгөвөл эд зүйл эргэнэ.
 import * as THREE from 'three';
 
@@ -49,7 +51,7 @@ function drawPanel(mesh, { title = '', body = '', foot = '', size = 46 }) {
 }
 
 export class HMD {
-  // ctx: { renderer, scene, camera, narrator, buildStage(): Promise<{group, inst}>, board, props, classMode, onPlaced, onCalibrated, onEnd }
+  // ctx: { renderer, scene, camera, narrator, buildStage(): Promise<{group, inst}>, board, props, classMode, onPlaced, onCalibrated, onPropsPlaced, onEnd }
   constructor(ctx) { Object.assign(this, ctx); this.active = false; this._prev = {}; }
 
   async start() {
@@ -129,8 +131,8 @@ export class HMD {
   setCaption(st, status = '') {
     if (!this.caption || !st) return;
     const s = st.sentences?.[Math.max(0, st.activeSentence)] || '';
-    const foot = status || (this.classMode ? 'Багш удирдаж байна · Y: дахин тохируулах'
-      : 'A: ярих / зогсох · B: дараах · X: өмнөх · Y: дахин тохируулах');
+    const foot = status || (this.classMode ? 'Багш удирдаж байна · X: эд зүйл байрлуулах · Y: дахин тохируулах'
+      : 'A: ярих / зогсох · B: дараах · X: эд зүйл байрлуулах · Y: дахин тохируулах');
     const idle = this.classMode ? 'Багш хичээлийг эхлүүлэхийг хүлээж байна…' : 'A товч дарвал Ли Юань ярьж эхэлнэ.';
     drawPanel(this.caption, { title: [st.speakerName, st.heading || st.title].filter(Boolean).join(' · '), body: st.playing || st.index > 1 || st.activeSentence > 0 ? s : idle, foot, size: 46 });
   }
@@ -172,6 +174,7 @@ export class HMD {
   }
 
   _onSelect(c) {
+    if (this.state === 'props') { this._propsSelect(c); return; }
     if (this.state !== 'A' && this.state !== 'B') return;
     const hit = this._floorHit(c);
     if (!hit) return;
@@ -227,7 +230,7 @@ export class HMD {
     this.stage.matrixWorldNeedsUpdate = true;
 
     // Тохируулгын үед: туяа, шалан дээрх цэг. Байрлуулсны дараа: үзмэрийн эд зүйл рүү заасан бол туяа
-    const calib = this.state === 'A' || this.state === 'B';
+    const calib = this.state === 'A' || this.state === 'B' || this.state === 'props';
     let shown = false;
     this._grabUpdate();
     for (const c of this.ctrls) {
@@ -262,7 +265,7 @@ export class HMD {
     // Удирдлагын товчнууд (xr-standard: 4 = A/X, 5 = B/Y)
     for (const src of this.session.inputSources) {
       const gp = src.gamepad; if (!gp) continue;
-      for (const i of [4, 5]) {
+      for (const i of [3, 4, 5]) {
         const key = src.handedness + i, down = !!gp.buttons[i]?.pressed;
         if (down && !this._prev[key]) this._button(src.handedness, i);
         this._prev[key] = down;
@@ -271,11 +274,40 @@ export class HMD {
   }
 
   _button(hand, i) {
-    if (hand === 'left' && i === 5) { this.recalibrate(); return; }
+    if (hand === 'left' && i === 5) { if (this.state === 'props') this._propsDone(); this.recalibrate(); return; }
+    if (hand === 'left' && i === 4) { this._propsPlace(); return; }
     if (this.classMode || this.state !== 'placed' || !this.narrator) return;
     if (hand === 'right' && i === 4) this.narrator.toggle();
     else if (hand === 'right' && i === 5) this.narrator.next();
-    else if (hand === 'left' && i === 4) this.narrator.prev();
+    else if (hand === 'left' && i === 3) this.narrator.prev();
+  }
+
+  // ---------- Үзмэрийн эд зүйлсийг байрлуулах (X) ----------
+  _propsPlace() {
+    if (this.state === 'props') { this._propsDone(); return; }   // X дахин дарвал дуусгана
+    if (this.state !== 'placed' || !this.props?.rigs.size || !this.props.cfg?.display?.length) return;
+    this.state = 'props'; this.propIdx = 0; this._propsInstr();
+  }
+  _propsInstr() {
+    const list = this.props.cfg.display, d = list[this.propIdx], it = this.props.cfg.items[d.item];
+    this.props.placing = d.item;
+    this._instr(`Эд зүйл байрлуулах ${this.propIdx + 1}/${list.length}`, `«${it.name}»-ийг тавих газар руу шалан дээр зааж гохоо дарна уу. X — дуусгах.`);
+  }
+  _propsSelect(c) {
+    const hit = this._floorHit(c); if (!hit) return;
+    let rig = null;   // шилний тайзан доторх үзмэр
+    for (const g of this.props.rigs) { let p = g; while (p && p !== this.stage) p = p.parent; if (p) rig = g; }
+    if (!rig) { this._propsDone(); return; }
+    rig.updateWorldMatrix(true, false);
+    const l = rig.worldToLocal(hit.clone());
+    this.props.setPos(this.propIdx, l.x, l.z);
+    if (++this.propIdx >= this.props.cfg.display.length) this._propsDone(); else this._propsInstr();
+  }
+  _propsDone() {
+    this.state = 'placed'; this.props.placing = null;
+    this._instr(); this.reticle.visible = false;
+    this.ctrls.forEach((c) => { c.userData.ray.visible = false; });
+    this.onPropsPlaced?.(this.props.layout());
   }
 
   _cleanup() {

@@ -120,12 +120,26 @@ export class PropStand {
     slot.vel = slot.vel * 0.6 + (da / Math.max(dt, 1 / 120)) * 0.4;
   }
   spin(slot, v = 4) { slot.vel = v; slot.hold = HOLD; }   // товших: нэг эргэлт орчим
+
+  // ---------- Байрлал (Quest-ийн X: шалан дээр зааж тавина; ангийн горимд бүх төхөөрөмжид хуваалцана) ----------
+  setPos(i, x, z) {
+    const d = this.cfg?.display?.[i]; if (!d) return;
+    d.x = x; d.z = z;
+    for (const g of this.rigs) for (const s of g.userData.slots) if (s.d === d) s.group.position.set(x, 0, z);
+  }
+  layout() { return (this.cfg?.display || []).map((d) => ({ item: d.item, x: +(+d.x).toFixed(3), z: +(+d.z).toFixed(3) })); }
+  setLayout(list) {
+    for (const l of list || []) {
+      const i = this.cfg?.display?.findIndex((d) => d.item === l.item);
+      if (i >= 0 && Number.isFinite(l.x) && Number.isFinite(l.z)) this.setPos(i, l.x, l.z);
+    }
+  }
   release() { if (this.drag) { this.drag.slot.hold = HOLD; this.drag = null; } }
 
   // key: ярианд одоо дурдагдаж буй эд зүйл (null = аль нь ч биш)
   update(dt, key) {
     if (!this.cfg) return;
-    key = key && this.cfg.items[key] ? key : null;
+    key = this.placing || (key && this.cfg.items[key] ? key : null);   // байрлуулж буй эд зүйлийг тодруулна
     const now = performance.now() / 1000;
     if (key !== this.key) { this.key = key; for (const s of this._slots()) if (s.item === key) s.bounce = now; }
     for (const s of this._slots()) {

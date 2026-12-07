@@ -41,6 +41,7 @@
       "modelYaw": 12,
       "viewDist": 3.8,
       "lookY": 1,
+      "hide": true,
       "eye": 2.1,
       "maxHeight": 1.6
     },
