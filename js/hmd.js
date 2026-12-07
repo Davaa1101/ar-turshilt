@@ -66,9 +66,13 @@ export class HMD {
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(w_, 3).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.3 }));
     shadow.position.x = cx_; shadow.receiveShadow = true; this.stage.add(shadow);
     // Хадмал: газрын зургийн доор (самбартай бол), эс бөгөөс дүрийн хажууд
-    const b = this.board?.cfg?.board;
+    const b = this.board?.cfg?.board, tb = this.board?.table;
     this.caption = textPanel(2.0, 0.42);
     this.caption.position.set(b ? b.x || 0 : 0.9, 0.55, (b ? b.z || 0 : 0) + 0.08);
+    if (tb) {   // 3D ширээтэй бол ширээний урд талд (самбарын доор бол ширээ хаана)
+      const front = tb.z + tb.depth * Math.cos(THREE.MathUtils.degToRad(tb.tilt)) / 2;
+      this.caption.position.set(tb.x, Math.max(0.3, tb.height - 0.3), front + 0.06);
+    }
     this.stage.add(this.caption);
     // Заавар: толгойн өмнө зөөлөн дагаж явна
     this.instr = textPanel(1.0, 0.36); scene.add(this.instr); this.instr.visible = false;

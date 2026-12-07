@@ -46,7 +46,7 @@ const zoom = Number(q.get('zoom') || 1); // zoom=4&fy=0.85 -> нүүр ойро�
 if (q.has('fy')) c.y = box.min.y + size.y * Number(q.get('fy'));
 if (q.has('cx')) c.x = Number(q.get('cx')); // cx=0 -> дүрийн голд (ширээ гэх мэт хажуудаа зүйлтэй үед)
 if (q.has('ty')) c.y = Number(q.get('ty')); // ty=1.62 -> яг энэ өндөр (м) рүү харна
-const d = size.y * 1.9 / zoom;
+const d = (q.has('fit') ? Math.max(size.x, size.y, size.z) : size.y) * 1.9 / zoom; // fit -> хавтгай эд зүйлсийг (луужин г.м.) бүхэлд нь
 const el = THREE.MathUtils.degToRad(Number(q.get('el') || 0)); // el=35 -> дээрээс харсан (ширээн дээрх AR шиг)
 cam.position.set(c.x, c.y + size.y * 0.05 / zoom + d * Math.sin(el), c.z + d * Math.cos(el)); cam.lookAt(c);
 const mixer = new THREE.AnimationMixer(root);

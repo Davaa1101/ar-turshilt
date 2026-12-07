@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<title>Props sheet</title>
+<!-- Хэд хэдэн GLB-г (models/ дотроос) нэг хуудсанд хэд хэдэн өнцгөөс зурна: ?m=props/compass,props/jiaozi&yaw=20,-40&el=30 -->
+<style>body{margin:0;background:#d9dde4;font:12px system-ui}#g{display:grid;gap:4px;padding:4px}figure{margin:0;background:#eef0f3}img{display:block;width:100%}figcaption{padding:2px 4px}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="g"></div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search);
+const names = (q.get('m') || '').split(',').filter(Boolean);
+const yaws = (q.get('yaw') || '20,-40').split(',').map(Number);
+const el = THREE.MathUtils.degToRad(Number(q.get('el') || 25));
+const S = Number(q.get('s') || 260);
+document.getElementById('g').style.gridTemplateColumns = `repeat(${yaws.length * Number(q.get('per') || 2)}, ${S}px)`;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(S, S); renderer.setClearColor(0xeef0f3);
+for (const n of names) {
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f9a, 2.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(2, 4, 3); scene.add(sun);
+  const g = await new GLTFLoader().loadAsync(`../models/${n}.glb?v=${Date.now()}`);
+  scene.add(g.scene);
+  const box = new THREE.Box3().setFromObject(g.scene), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+  const d = Math.max(size.x, size.y, size.z) * 1.7;
+  const cam = new THREE.PerspectiveCamera(35, 1, 0.01, 50);
+  for (const y of yaws) {
+    const a = THREE.MathUtils.degToRad(y);
+    cam.position.set(c.x + d * Math.sin(a) * Math.cos(el), c.y + d * Math.sin(el), c.z + d * Math.cos(a) * Math.cos(el)); cam.lookAt(c);
+    renderer.render(scene, cam);
+    document.getElementById('g').insertAdjacentHTML('beforeend', `<figure><img src="${renderer.domElement.toDataURL('image/jpeg', 0.85)}"><figcaption>${n} ${y}°</figcaption></figure>`);
+  }
+}
+document.title = 'done';
+</script>
+</body>
+</html>

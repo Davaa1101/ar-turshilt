@@ -25,15 +25,17 @@
   "map": {
     "_comment": "Тан улс (Ли Юань): «Тан улс.docx» (Зураг 3.26. Тан улс VII-X зуун). Координат = media/tang/map.jpg-ийн пиксел (1724x1064, дээд зүүн булангаас). board: самбарын өргөн (м), газрын зургийн дээд ирмэгийн өндөр (top, м), самбарын төв дүрээс баруун тийш (x) ба хойш (z, м); stage — дүр+самбарын хэвтээ хүрээ (м, дүрээс) — камерын горим, AR-д энэ хүрээний голыг төвд тавина; modelYaw — дүрийг самбар тийш бага зэрэг эргүүлэх (градус); viewDist/lookY — камерын горимд хамгийн бага зай ба харах өндөр (м).",
     "image": "media/tang/map.jpg",
+    "height": "media/tang/height.png",
     "board": {
       "width": 2.2,
       "top": 2.25,
       "x": 1.65,
       "z": -0.45,
-      "stage": [-0.65, 4.1],
+      "stage": [-0.65, 4.75],
       "modelYaw": 12,
       "viewDist": 3.8,
-      "lookY": 1.05,
+      "lookY": 1.0,
+      "eye": 2.1,
       "maxHeight": 1.6
     },
     "regions": {
@@ -233,12 +235,23 @@
         "dash": true,
         "noHead": true
       }
+    },
+    "table": {
+      "_comment": "Дүрүүдийн урд 3D ширээн газрын зураг (js/mapboard.js): x, z = ширээний төв (м), width/depth = хавтан, height = урд ирмэгийн өндөр, tilt = үзэгчид рүү хазайлт (градус, 0 = тэгш), relief = товгорын дээд өндөр (м; уул, өндөрлөг = map.height зураг, tools/dem/make_height.py). Босоо самбарыг хасахдаа board.hide = true.",
+      "x": 1.72,
+      "z": 0.85,
+      "width": 2.3,
+      "depth": 1.45,
+      "height": 0.8,
+      "tilt": 0,
+      "relief": 0.1
     }
   },
   "maps": {
     "song": {
       "_comment": "Эх сурвалж: «Жао Куанжин.docx» (Зураг 5–8). Координат = media/song/map.jpg-ийн пиксел (954x972).",
       "image": "media/song/map.jpg",
+      "height": "media/song/height.png",
       "regions": {
         "song": {
           "rule": "pink",
@@ -352,6 +365,42 @@
           "color": "#c62828",
           "dur": 2.5
         }
+      }
+    }
+  },
+  "props": {
+    "_comment": "Жао Куанжины хажуугийн тавцан (js/props.js). segment.props = өгүүлбэр бүрт харуулах эд зүйлийн түлхүүр (хоосон = юу ч үгүй). Загварууд: tools/blender/make_props.py (бодит хэмжээнээс ~2 дахин том).",
+    "stand": {
+      "x": 4.35,
+      "z": 0.6,
+      "height": 0.9,
+      "radius": 0.3
+    },
+    "items": {
+      "compass": {
+        "model": "models/props/compass.glb",
+        "name": "Луужин",
+        "note": "Соронзон чулуун шанагын бариул өмнө зүгийг заана"
+      },
+      "type": {
+        "model": "models/props/movable_type.glb",
+        "name": "Хөдөлгөөнт үсэг",
+        "note": "Би Шэн, 1040-өөд он: шатаасан шавар үсэг"
+      },
+      "jiaozi": {
+        "model": "models/props/jiaozi.glb",
+        "name": "Цаасан мөнгө (жяоз)",
+        "note": "1024 он: дэлхийн анхны төрийн цаасан мөнгө"
+      },
+      "lance": {
+        "model": "models/props/fire_lance.glb",
+        "name": "Галт жад",
+        "note": "Жадны үзүүрт дарьтай хулсан хоолой"
+      },
+      "celadon": {
+        "model": "models/props/celadon.glb",
+        "name": "Гангар шаазан",
+        "note": "Ногоон паалантай, цохиход тод дуугардаг"
       }
     }
   },
@@ -1071,6 +1120,13 @@
           ],
           "banner": "Гангар шаазан"
         }
+      ],
+      "props": [
+        "",
+        "compass",
+        "celadon",
+        "celadon",
+        "celadon"
       ]
     },
     {

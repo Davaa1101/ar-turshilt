@@ -128,8 +128,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Narrator } from './js/narrator.js';
-import { MapBoard } from './js/mapboard.js';
-import { HMD, isHeadset } from './js/hmd.js';
+import { MapBoard } from './js/mapboard.js?v=2';
+import { PropStand } from './js/props.js?v=1';
+import { HMD, isHeadset } from './js/hmd.js?v=2';
 import { joinClass } from './js/classroom.js';
 
 const $ = (id) => document.getElementById(id);
@@ -186,7 +187,8 @@ const MODELS = {
   // Хичээл «Тан улс» (lessons/tang.json): ард нь газрын зургийн хуйлмал самбар гарч, өгүүлбэр бүрт томруулж, сум/зам зурна (js/mapboard.js)
   // Хичээл «Тан, Сүн улс» (lessons/tangsong.json): эхлээд Ли Юань, дараа нь самбарын нөгөө талаас Жао Куанжин ярина;
   // яригч солигдоход газрын зураг хуйлагдаж, Сүн улсын зураг задарна
-  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=1' },
+  // Урд нь 3D ширээн газрын зураг (lesson.map.table), Жао Куанжины хажууд Сүн улсын нээлтүүд эргэдэг тавцан дээр (lesson.props, js/props.js)
+  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=2' },
   // Жао Куанжин (Сүн улсыг үндэслэгч): дүрийн хуудаснаас Hunyuan3D-2mv + зурагнаас текстур, гарын ястай; малгайн урт далавчийг Blender-т нэмсэн
   zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=5', dist: 3.6, height: 1.85, look: 0.5 },
   // Эрдэмтэн: хуучин гэрэл зураг + видеоны дуугаар (tools/make-scholar.mjs)
@@ -360,14 +362,29 @@ async function syncCast() {
     stageG.add(inst.obj); castInsts.push(inst);
   }
 }
+// Эд зүйлсийн тавцан (lesson.props): одоогийн өгүүлбэрт харгалзах эд зүйл (segment.props[өгүүлбэр])
+const props = new PropStand(loader);
+let propRig = null;
+const xrProps = [];
+function propAt() {
+  const L = narrator.lesson, cue = narrator.cue();
+  if (!L?.props || !cue?.started) return null;
+  const p = L.segments[cue.seg]?.props;
+  return Array.isArray(p) ? p[Math.min(cue.sentence, p.length - 1)] || null : p || null;
+}
 async function syncBoard() {
   const cfg = boardCfg();
-  if (camRig && board.cfg !== cfg) { board.removeRig(camRig); camRig = null; layoutStage(); syncCast(); }
+  if (camRig && board.cfg !== cfg) {
+    board.removeRig(camRig); camRig = null;
+    if (propRig) { props.removeRig(propRig); propRig = null; }
+    layoutStage(); syncCast();
+  }
   if (!cfg) { if (!gyroActive) staticView(); return; }
   try { await board.load(cfg); } catch { setHint('Газрын зургийг ачаалж чадсангүй.'); return; }
   if (boardCfg() !== cfg || camRig) return;
   camRig = board.createRig();
   stageG.add(camRig);
+  if (narrator.lesson.props) { props.load(narrator.lesson.props); propRig = props.createRig(); stageG.add(propRig); }
   layoutStage();
   syncCast();
   for (const m of Object.values(narrator.lesson.maps || {})) board.preload(m);   // дараагийн яригчийн зургийг урьдчилан
@@ -453,6 +470,8 @@ function applyOrientation() {
 }
 
 const DROP = 1.3; // утас шалнаас ойролцоогоор ийм өндөрт байна гэж үзнэ
+// Ширээн газрын зурагтай хичээлд (board.eye) нүдний өндрийг өсгөж, ширээн дээрх зургийг дээрээс бага зэрэг харна (камерын горимд)
+const eyeH = () => (camRig && board.cfg?.board?.eye) || DROP;
 // Газрын зургийн самбартай үед бүхэлдээ (дүр + самбар) багтахаар холоос, илүү дээш харна
 const viewDist = () => {
   const b = camRig && board.cfg?.board;
@@ -467,7 +486,7 @@ function placeInFront() {
   f.y = 0;
   if (f.lengthSq() < 1e-4) f.set(0, 0, -1);
   f.normalize();
-  holder.position.set(f.x * dist, -DROP, f.z * dist);
+  holder.position.set(f.x * dist, -eyeH(), f.z * dist);
   holder.rotation.y = Math.atan2(-f.x, -f.z); // нүүр нь хэрэглэгч рүү
   spin.rotation.y = 0;
 }
@@ -475,9 +494,9 @@ function staticView() {
   const m = MODELS[current], dist = viewDist();
   const lookY = camRig && board.cfg?.board?.lookY != null ? board.cfg.board.lookY : m.height * (m.look ?? 0.5);
   camera.position.set(0, 0, 0);
-  holder.position.set(0, -DROP, -dist);
+  holder.position.set(0, -eyeH(), -dist);
   holder.rotation.y = 0;
-  camera.lookAt(0, -DROP + lookY, -dist);
+  camera.lookAt(0, -eyeH() + lookY, -dist);
 }
 staticView();
 
@@ -663,6 +682,7 @@ async function buildStage(center) {
     for (const c of narrator.lesson?.cast || []) {   // самбарын нөгөө талын дүр
       try { const ci = instantiate(await loadModel(c.model)); placeCast(ci, c); group.add(ci.obj); xrInstances.push(ci); } catch { /* */ }
     }
+    if (narrator.lesson?.props && props.cfg) { const pr = props.createRig(); group.add(pr); xrProps.push(pr); }
   }
   return { group, inst };
 }
@@ -671,6 +691,8 @@ function clearXR() {
   xrInstances.length = 0;
   xrRigs.forEach((r) => board.removeRig(r));
   xrRigs.length = 0;
+  xrProps.forEach((r) => props.removeRig(r));
+  xrProps.length = 0;
   placed.clear();
 }
 
@@ -748,7 +770,7 @@ $('xrExit').onclick = () => renderer.xr.getSession()?.end();
 
 // ?debug: хөгжүүлэлтийн үед төлөвийг console-оос шалгах
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__ar = { THREE, scene, camera, holder, spin, renderer, mixers, onOrientation, showModel, narrator, instances, board, hmd, buildStage,
+  window.__ar = { THREE, scene, camera, holder, spin, renderer, mixers, onOrientation, showModel, narrator, instances, board, props, hmd, buildStage,
     get classLink() { return classLink; },
     get camInst() { return camInst; }, get current() { return current; },
     get gyroOn() { return gyroOn; }, get gyroActive() { return gyroActive; } };
@@ -784,6 +806,7 @@ renderer.setAnimationLoop((t, frame) => {
   const spk = narrator.lesson ? narrator.speakerAt(narrator.seg) : null;   // ам зөвхөн ярьж буй дүрд
   instances.forEach((i) => i.updateMouth(!i.speaker || i.speaker === spk ? lvl : 0, dt));
   if (board.rigs.size) board.update(dt, boardShot(), narrator.playing);
+  if (props.rigs.size) props.update(dt, propAt());
   if (hmd.active) hmd.update(frame);
   const sunT = hmd.active && hmd.center ? hmd.center : holder;   // сүүдрийн хүрээг харагдаж буй тайзан дээр
   sun.target = sunT;
