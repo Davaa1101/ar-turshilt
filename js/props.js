@@ -4,11 +4,29 @@
 //
 // lesson.props = { display: [{ item, x, z, height, radius }], items: { key: { model, name, note, scale } } }
 // segment.props = ["", "compass", ...]   өгүүлбэр бүрт тодруулах эд зүйл (хоосон = юу ч үгүй), эсвэл нэг түлхүүр
+// items[key].sound = "porcelain" — гохоо дарах / товшиход шаазан цохих дуу гарч, эд зүйл бага зэрэг доргино (strike)
 import * as THREE from 'three';
 
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const AUTO_SPIN = 0.35;   // рад/сек
 const HOLD = 4;           // хүн эргүүлсний дараа өөрөө эргэхээ хэдэн сек түр зогсоох
+
+// Шаазан ваар цохих дуу: тод өндөр авиа (гармоник бус хэсгүүд, удаан унтарна) + цохилтын богино «тык».
+// Файлгүй, Web Audio-р нийлэгжүүлнэ; цохих бүрт өндөр нь бага зэрэг өөр.
+function porcelain(ctx, vel = 1) {
+  const t = ctx.currentTime + 0.005, f0 = 980 * (1 + (Math.random() - 0.5) * 0.03);
+  const out = ctx.createGain(); out.gain.value = 0.15 * vel; out.connect(ctx.destination);   // ~ярианы түвшин
+  [[1, 1, 2.6], [1.0035, 0.55, 2.3], [2.32, 0.42, 1.3], [4.22, 0.2, 0.7], [6.71, 0.1, 0.4], [9.4, 0.05, 0.22]].forEach(([r, a, d]) => {
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f0 * r;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g).connect(out); o.start(t); o.stop(t + d + 0.05);
+  });
+  const n = ctx.createBufferSource(), b = ctx.createBuffer(1, Math.round(ctx.sampleRate * 0.03), ctx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500;
+  const ng = ctx.createGain(); ng.gain.value = 0.45;
+  n.buffer = b; n.connect(hp).connect(ng).connect(out); n.start(t);
+}
 
 function wrap(ctx, text, maxW) {
   const out = []; let line = '';
@@ -121,6 +139,17 @@ export class PropStand {
   }
   spin(slot, v = 4) { slot.vel = v; slot.hold = HOLD; }   // товших: нэг эргэлт орчим
 
+  // Цохих (items[key].sound): дуу + доргио. getCtx = () => AudioContext (index.html-д narrator-ийнх). Дуутай бол true.
+  strike(slot) {
+    const it = this.cfg?.items[slot.item]; if (!it?.sound) return false;
+    slot.wob = performance.now() / 1000;
+    try {
+      const ctx = this.getCtx?.();
+      if (ctx) { if (ctx.state === 'suspended') ctx.resume?.().catch?.(() => {}); if (it.sound === 'porcelain') porcelain(ctx); }
+    } catch { /* Web Audio байхгүй */ }
+    return true;
+  }
+
   // ---------- Байрлал (Quest-ийн X: шалан дээр зааж тавина; ангийн горимд бүх төхөөрөмжид хуваалцана) ----------
   setPos(i, x, z) {
     const d = this.cfg?.display?.[i]; if (!d) return;
@@ -153,6 +182,9 @@ export class PropStand {
       const b = now - s.bounce;   // дурдагдмагц үсрэх (0.9 сек)
       s.bob.position.y = b < 0.9 ? Math.sin(b / 0.9 * Math.PI) * 0.07 : 0;
       s.bob.scale.setScalar(1 + 0.08 * s.hl);
+      const w = now - (s.wob ?? -9);   // цохисны дараах доргио (1.5 сек)
+      s.bob.rotation.z = w < 1.5 ? 0.06 * Math.exp(-w * 3.5) * Math.sin(w * 30) : 0;
+      s.bob.rotation.x = w < 1.5 ? 0.03 * Math.exp(-w * 3.5) * Math.sin(w * 23) : 0;
       s.glowM.opacity = s.hl * (0.65 + 0.35 * Math.sin(now * 3));
       s.ring.visible = s.hl > 0.02;
       this._label(s, s.hl > 0.5);
