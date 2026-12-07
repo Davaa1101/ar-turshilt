@@ -21,6 +21,7 @@ const CW = 1280;          // canvas-ийн өргөн (px)
 const FOCUS_Y = 0.45;     // томруулахад anchor цэг самбарын голоос бага зэрэг дээр
 const ARROW_DUR = 1.2;    // сум ургах хугацаа (сек) — самбар, ширээ хоёуланд ижил (сум бүрт def.dur)
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+const easeOutBounce = (t) => { const n = 7.5625, d = 2.75; if (t < 1 / d) return n * t * t; if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75; if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375; return n * (t -= 2.625 / d) * t + 0.984375; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const RULES = {
@@ -199,8 +200,8 @@ export class MapBoard {
     for (const s of [-1, 1]) { const k = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.04, 16), gold); k.rotation.z = Math.PI / 2; k.position.x = s * 0.52; roller.add(k); }
     roller.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     top.add(roller);
-    const arrows = new THREE.Group(); top.add(arrows);   // ширээн дээгүүр нисэх 3D сумнууд (_updateArrows3D)
-    g.userData = { kind: 'table', map, roller, D, arrows, arrowMap: new Map() };
+    const arrows = new THREE.Group(), pins = new THREE.Group(); top.add(arrows, pins);   // 3D сум, хотын тэмдэг (_update3D)
+    g.userData = { kind: 'table', map, roller, D, arrows, arrowMap: new Map(), pins, pinMap: new Map() };
     return g;
   }
 
@@ -248,16 +249,15 @@ export class MapBoard {
     };
   }
 
-  // Хүрээ бүрт: идэвхтэй сум (this.els-ийн arrow) бүрт ширээн дээр 3D сум үүсгэж/шинэчилж, алга болсныг устгана
-  _updateArrows3D(now) {
+  // Хүрээ бүрт: идэвхтэй сум, хот (this.els) бүрт ширээн дээр 3D сум, тэмдэг үүсгэж/шинэчилж, алга болсныг устгана
+  _update3D(now) {
     const cfg = this.content, show = !this.closing && this.k > 0.98;
     for (const g of this.rigs) {
       const u = g.userData; if (u.kind !== 'table') continue;
       for (const [name, A] of u.arrowMap) {
         if (!show || A.content !== cfg || !this.els.has('arrow:' + name)) { A.group.removeFromParent(); A.dispose(); u.arrowMap.delete(name); }
       }
-      if (!show) continue;
-      for (const e of this.els.values()) {
+      for (const e of show ? this.els.values() : []) {   // (хуйлагдах үед доорх тэмдгүүдийг ч устгана)
         if (e.kind !== 'arrow' || now < e.t0) continue;
         const def = cfg.arrows?.[e.name]; if (!def) continue;
         let A = u.arrowMap.get(e.name);
@@ -265,7 +265,51 @@ export class MapBoard {
         const dur = def.dur || ARROW_DUR;   // самбарын хавтгай сумтай ижил хугацаа
         A.set(ease((now - e.t0) / dur), this._alpha(e, now), now - e.t0 - dur);
       }
+      // Хот, улсын тэмдэглэгээ (ring = нийслэл/улс, pulse = хот): дээрээс буун үсэрч тогтох 3D тэмдэг (pin).
+      // Нэг цэгт нэг тэмдэг; нэг зураг авалтад олон хот бол 0.08 сек зайтай дараалан буна.
+      const want = new Map(); let k = 0;
+      for (const e of this.els.values()) {
+        if ((e.kind !== 'ring' && e.kind !== 'pulse') || !cfg.points?.[e.name]) continue;
+        const w = want.get(e.name);
+        if (!w) want.set(e.name, { e, big: e.kind === 'ring', stagger: e.kind === 'pulse' ? 0.08 * k++ : 0 });
+        else { if (w.e.out != null && e.out == null) w.e = e; if (e.kind === 'ring') w.big = true; }   // идэвхтэйг нь дагана
+      }
+      for (const [name, P] of u.pinMap) {
+        if (!show || P.content !== cfg || !want.has(name)) { P.group.removeFromParent(); P.dispose(); u.pinMap.delete(name); }
+      }
+      if (!show) continue;
+      for (const [name, w] of want) {
+        const age = now - w.e.t0 - (u.pinMap.get(name)?.stagger ?? w.stagger);
+        if (age < 0 && !u.pinMap.has(name)) continue;
+        let P = u.pinMap.get(name);
+        if (!P) { P = this._makePin(u, cfg.points[name], w.big); P.content = cfg; P.stagger = w.stagger; u.pins.add(P.group); u.pinMap.set(name, P); }
+        P.set(Math.max(0, age), w.e.out != null ? this._alpha(w.e, now) : 1);
+      }
     }
+  }
+
+  // Газрын зургийн тэмдэг (pin): улаан дусал хэлбэр, урд талдаа цагаан (нийслэл бол алтан) цэгтэй; 0.7 сек-д 28 см
+  // өндрөөс унаж үсрэн тогтоод, аажуу хөвнө. Газар дээр нь сүүдэр, 2D долгион/тойрог хэвээр.
+  _makePin(u, pt, big) {
+    const S = big ? 1.25 : 1, P = this._tablePt(u, ...pt);
+    const prof = [[0, 0], [0.004, 0.008], [0.01, 0.025], [0.016, 0.045], [0.021, 0.062], [0.022, 0.072], [0.019, 0.084], [0.012, 0.093], [0, 0.096]]
+      .map(([x, y]) => new THREE.Vector2(x * S, y * S));
+    const mat = new THREE.MeshStandardMaterial({ color: 0xd32f2f, emissive: 0xd32f2f, emissiveIntensity: 0.25, roughness: 0.35, transparent: true });
+    const body = new THREE.Mesh(new THREE.LatheGeometry(prof, 28), mat); body.castShadow = true;
+    const dotM = new THREE.MeshStandardMaterial({ color: big ? 0xffd54f : 0xffffff, emissive: big ? 0xb8860b : 0x666666, roughness: 0.3, transparent: true });
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0085 * S, 16, 12), dotM); dot.position.set(0, 0.072 * S, 0.016 * S);
+    const group = new THREE.Group(); group.add(body, dot);
+    const base = P.y - 0.014;
+    return {
+      group,
+      set(age, al) {
+        const d = Math.min(1, age / 0.7);
+        group.position.set(P.x, base + (1 - easeOutBounce(d)) * 0.28 + (d >= 1 ? 0.004 * Math.sin((age - 0.7) * 2.4) : 0), P.z);
+        group.scale.setScalar(Math.max(0.001, Math.min(1, 0.25 + age / 0.25) * al));
+        mat.opacity = dotM.opacity = Math.min(1, age / 0.15) * al;
+      },
+      dispose() { body.geometry.dispose(); dot.geometry.dispose(); mat.dispose(); dotM.dispose(); },
+    };
   }
 
   _createBoard() {
@@ -365,13 +409,13 @@ export class MapBoard {
         this._setContent(c.next).then(() => { if (this.closing === c) { this.closing = null; this._openT = performance.now() / 1000; } });
       }
       if (now - this._drawn >= 1 / 30) this.draw(now);
-      if (this.table) this._updateArrows3D(now);
+      if (this.table) this._update3D(now);
       return;
     }
     if (playing && !this.open) { this.open = true; this._openT = now; }
     if (this.open && this.k < 1) this._setK(Math.min(1, (now - this._openT) / 1.8));   // бодит цагаар (удаан төхөөрөмжид ч 1.8 сек)
     if (sel) this.setShot(sel.shot, sel.key);
-    if (this.table) this._updateArrows3D(now);
+    if (this.table) this._update3D(now);
     if (now - this._drawn < 1 / 30) return;   // 30 fps хангалттай
     this.draw(now);
   }
@@ -556,7 +600,9 @@ export class MapBoard {
       if (x1 <= x0 || y1 <= y0) continue;
       const d = h.getImageData(x0, y0, x1 - x0, y1 - y0).data; let m = 0;
       for (let i = 0; i < d.length; i += 4) if (d[i] > m) m = d[i];
-      h.globalAlpha = r.al; h.fillStyle = `rgb(${m},${m},${m})`; h.fillRect(x0, y0, x1 - x0, y1 - y0);
+      h.fillStyle = `rgb(${m},${m},${m})`;
+      for (let i = 4; i >= 1; i--) { h.globalAlpha = r.al * (1 - i / 5); h.fillRect(x0 - i, y0 - i, x1 - x0 + 2 * i, y1 - y0 + 2 * i); }   // ирмэг нь налуу (хана биш)
+      h.globalAlpha = r.al; h.fillRect(x0, y0, x1 - x0, y1 - y0);
     }
     h.globalAlpha = 1;
     this.htex.needsUpdate = true;

@@ -34,7 +34,7 @@
       "stage": [-0.65, 4.75],
       "modelYaw": 12,
       "viewDist": 3.8,
-      "lookY": 1.0,
+      "lookY": 1,
       "eye": 2.1,
       "maxHeight": 1.6
     },
@@ -63,7 +63,8 @@
       "dunhuang": [884, 130],
       "fanyang": [1395, 175],
       "uyghur": [1330, 70],
-      "tibet": [668, 618]
+      "tibet": [668, 618],
+      "turk": [1075, 112]
     },
     "labels": {
       "changanCap": {
@@ -594,14 +595,14 @@
         },
         {
           "view": [1130, 230, 1.9],
-          "arrows": [
-            "north"
+          "rings": [
+            "turk"
           ]
         },
         {
           "view": [1130, 230, 1.9],
-          "arrows": [
-            "north"
+          "rings": [
+            "turk"
           ]
         },
         {
