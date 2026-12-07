@@ -6,6 +6,7 @@
 // (persistent anchor) дараа нээхэд дахин тохируулах шаардлагагүй. Хадмал, заавар нь 3D самбар дээр гарна (шилэнд HTML харагдахгүй).
 //
 // Удирдлага: баруун A — ярих/зогсох, B — дараах, зүүн X — өмнөх, Y — дахин тохируулах (ангийн горимд зөвхөн Y).
+// Үзмэрийн эд зүйл (js/props.js) рүү зааход туяа гарна; гохоо дарсаар гараа хажуу тийш хөдөлгөвөл эд зүйл эргэнэ.
 import * as THREE from 'three';
 
 export const isHeadset = () => /OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent);
@@ -48,7 +49,7 @@ function drawPanel(mesh, { title = '', body = '', foot = '', size = 46 }) {
 }
 
 export class HMD {
-  // ctx: { renderer, scene, camera, narrator, buildStage(): Promise<{group, inst}>, board, classMode, onPlaced, onCalibrated, onEnd }
+  // ctx: { renderer, scene, camera, narrator, buildStage(): Promise<{group, inst}>, board, props, classMode, onPlaced, onCalibrated, onEnd }
   constructor(ctx) { Object.assign(this, ctx); this.active = false; this._prev = {}; }
 
   async start() {
@@ -82,7 +83,8 @@ export class HMD {
       const ray = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]),
         new THREE.LineBasicMaterial({ color: 0x7fe0ff }));
       ray.visible = false; c.add(ray);
-      const h = { connected: (e) => { c.userData.src = e.data; }, disconnected: () => { c.userData.src = null; }, select: () => this._onSelect(c) };
+      const h = { connected: (e) => { c.userData.src = e.data; }, disconnected: () => { c.userData.src = null; }, select: () => this._onSelect(c),
+        selectstart: () => this._grabStart(c), selectend: () => this._grabEnd(c) };
       for (const [k, f] of Object.entries(h)) c.addEventListener(k, f);
       c.userData.ray = ray; c.userData.h = h;
       scene.add(c);
@@ -131,6 +133,34 @@ export class HMD {
       : 'A: ярих / зогсох · B: дараах · X: өмнөх · Y: дахин тохируулах');
     const idle = this.classMode ? 'Багш хичээлийг эхлүүлэхийг хүлээж байна…' : 'A товч дарвал Ли Юань ярьж эхэлнэ.';
     drawPanel(this.caption, { title: [st.speakerName, st.heading || st.title].filter(Boolean).join(' · '), body: st.playing || st.index > 1 || st.activeSentence > 0 ? s : idle, foot, size: 46 });
+  }
+
+  // ---------- Үзмэрийн эд зүйлийг эргүүлэх ----------
+  _ray(c) {
+    const rc = this._rc || (this._rc = new THREE.Raycaster());
+    rc.ray.origin.setFromMatrixPosition(c.matrixWorld);
+    rc.ray.direction.set(0, 0, -1).transformDirection(c.matrixWorld);
+    return rc;
+  }
+  _grabStart(c) {
+    if (this.state !== 'placed' || !this.props?.rigs.size) return;
+    const rc = this._ray(c), slot = this.props.pick(rc); if (!slot) return;
+    const hit = rc.intersectObject(slot.hit, false)[0]; if (!hit) return;
+    const ctr = new THREE.Vector3().setFromMatrixPosition(slot.group.matrixWorld);
+    this.grab = { c, slot, ctr, y: hit.point.y, last: Math.atan2(hit.point.x - ctr.x, hit.point.z - ctr.z), t: performance.now() };
+    this.props.grab(slot);
+  }
+  _grabEnd(c) { if (this.grab?.c === c) { this.props.release(); this.grab = null; } }
+  // Барьсан цэгийг тавцангийн тэнхлэгийг тойруулан дагуулна (гадаргуугаас нь барьж эргүүлж буй мэт)
+  _grabUpdate() {
+    const g = this.grab; if (!g) return;
+    const rc = this._ray(g.c), o = rc.ray.origin, d = rc.ray.direction;
+    if (Math.abs(d.y) < 1e-3) return;
+    const t = (g.y - o.y) / d.y; if (t <= 0 || t > 6) return;
+    const q = o.clone().addScaledVector(d, t), a = Math.atan2(q.x - g.ctr.x, q.z - g.ctr.z);
+    let da = a - g.last; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+    const now = performance.now();
+    this.props.turnBy(g.slot, da, (now - g.t) / 1000); g.last = a; g.t = now;
   }
 
   _floorHit(c) {
@@ -196,13 +226,21 @@ export class HMD {
     if (m) this.stage.matrix.fromArray(m); else if (this.staticMatrix) this.stage.matrix.copy(this.staticMatrix);
     this.stage.matrixWorldNeedsUpdate = true;
 
-    // Тохируулгын үед: туяа, шалан дээрх цэг
+    // Тохируулгын үед: туяа, шалан дээрх цэг. Байрлуулсны дараа: үзмэрийн эд зүйл рүү заасан бол туяа
     const calib = this.state === 'A' || this.state === 'B';
     let shown = false;
+    this._grabUpdate();
     for (const c of this.ctrls) {
       const ray = c.userData.ray;
+      if (!calib && this.state === 'placed' && c.userData.src && this.props?.rigs.size) {
+        const rc = this._ray(c), slot = this.grab?.c === c ? this.grab.slot : this.props.pick(rc);
+        const hit = slot && rc.intersectObject(slot.hit, false)[0];
+        ray.visible = !!hit; if (hit) { ray.scale.z = hit.distance; ray.material.color.set(this.grab?.c === c ? 0xffd54f : 0x7fe0ff); }
+        continue;
+      }
       ray.visible = calib && !!c.userData.src;
       if (!ray.visible) continue;
+      ray.material.color.set(0x7fe0ff);
       const hit = this._floorHit(c);
       const o = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
       ray.scale.z = hit ? o.distanceTo(hit) : 3;
@@ -247,7 +285,7 @@ export class HMD {
       c.userData.ray?.removeFromParent(); c.userData = {};
     }
     for (const o of [this.stage, this.instr, this.reticle, this.markA, ...(this.ctrls || [])]) o?.removeFromParent();
-    this.anchor = null; this.staticMatrix = null; this.pending = null; this.state = null;
+    this.anchor = null; this.staticMatrix = null; this.pending = null; this.state = null; this.grab = null; this.props?.release();
     this.onEnd?.();
   }
 }

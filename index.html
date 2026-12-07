@@ -129,8 +129,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Narrator } from './js/narrator.js';
 import { MapBoard } from './js/mapboard.js?v=7';
-import { PropStand } from './js/props.js?v=1';
-import { HMD, isHeadset } from './js/hmd.js?v=2';
+import { PropStand } from './js/props.js?v=2';
+import { HMD, isHeadset } from './js/hmd.js?v=3';
 import { joinClass } from './js/classroom.js';
 
 const $ = (id) => document.getElementById(id);
@@ -188,7 +188,7 @@ const MODELS = {
   // Хичээл «Тан, Сүн улс» (lessons/tangsong.json): эхлээд Ли Юань, дараа нь самбарын нөгөө талаас Жао Куанжин ярина;
   // яригч солигдоход газрын зураг хуйлагдаж, Сүн улсын зураг задарна
   // Урд нь 3D ширээн газрын зураг (lesson.map.table), Жао Куанжины хажууд Сүн улсын нээлтүүд эргэдэг тавцан дээр (lesson.props, js/props.js)
-  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=3' },
+  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=4' },
   // Жао Куанжин (Сүн улсыг үндэслэгч): дүрийн хуудаснаас Hunyuan3D-2mv + зурагнаас текстур, гарын ястай; малгайн урт далавчийг Blender-т нэмсэн
   zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=5', dist: 3.6, height: 1.85, look: 0.5 },
   // Эрдэмтэн: хуучин гэрэл зураг + видеоны дуугаар (tools/make-scholar.mjs)
@@ -538,21 +538,37 @@ centerBtn.onclick = () => {
 };
 
 // ---------------- Хуруугаар эргүүлэх / томруулах ----------------
+// Үзмэрийн эд зүйл (js/props.js) дээр дарж чирвэл тухайн эд зүйл эргэнэ, товшвол нэг эргэнэ; бусад газар чирвэл тайз бүхэлдээ.
 const pts = new Map();
-let lastX = 0, pinchD = 0, pinchS = 1, tap = null;
+let lastX = 0, pinchD = 0, pinchS = 1, tap = null, propDrag = null;
 const canvas = renderer.domElement;
+const pickRay = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pickProp(e) {
+  if (!props.rigs.size) return null;
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  pickRay.setFromCamera(ndc, camera);
+  return props.pick(pickRay);
+}
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   tap = pts.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
-  if (pts.size === 1) lastX = e.clientX;
-  if (pts.size === 2) { const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); pinchS = spin.scale.x; }
+  if (pts.size === 1) { lastX = e.clientX; const s = pickProp(e); if (s) { propDrag = { slot: s, x: e.clientX, t: performance.now() }; props.grab(s); } }
+  if (pts.size === 2) {
+    if (propDrag) { props.release(); propDrag = null; }
+    const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); pinchS = spin.scale.x;
+  }
   if (isMobile && !gyroOn) enableGyro();
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!pts.has(e.pointerId)) return;
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pts.size === 1) { spin.rotation.y += (e.clientX - lastX) * 0.012; lastX = e.clientX; }
+  if (propDrag && pts.size === 1) {
+    const now = performance.now();
+    props.turnBy(propDrag.slot, (e.clientX - propDrag.x) * 0.014, (now - propDrag.t) / 1000);
+    propDrag.x = e.clientX; propDrag.t = now; lastX = e.clientX;
+  } else if (pts.size === 1) { spin.rotation.y += (e.clientX - lastX) * 0.012; lastX = e.clientX; }
   else if (pts.size === 2 && pinchD > 0) {
     const [a, b] = [...pts.values()];
     spin.scale.setScalar(THREE.MathUtils.clamp(pinchS * Math.hypot(a.x - b.x, a.y - b.y) / pinchD, 0.25, 5));
@@ -562,12 +578,14 @@ const up = (e) => { pts.delete(e.pointerId); if (pts.size === 1) lastX = [...pts
 canvas.addEventListener('pointerup', (e) => {
   // Богино дарах (чирээгүй): хичээлтэй дүр бол ярих/зогсох, бусад нь дахин даллана
   if (tap && pts.size === 1 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10 && performance.now() - tap.t < 400) {
-    if (MODELS[current].lesson) { if (!ROOM) narrator.toggle(); } else camInst?.play(0);
+    if (propDrag) props.spin(propDrag.slot);
+    else if (MODELS[current].lesson) { if (!ROOM) narrator.toggle(); } else camInst?.play(0);
   }
+  if (propDrag) { props.release(); propDrag = null; }
   tap = null;
   up(e);
 });
-canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('pointercancel', (e) => { if (propDrag) { props.release(); propDrag = null; } up(e); });
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   spin.scale.setScalar(THREE.MathUtils.clamp(spin.scale.x * Math.exp(-e.deltaY * 0.001), 0.25, 5));
@@ -698,7 +716,7 @@ function clearXR() {
 
 // ---------------- Meta Quest шил (js/hmd.js) ----------------
 hmd = new HMD({
-  renderer, scene, camera, narrator, board, classMode: !!ROOM,
+  renderer, scene, camera, narrator, board, props, classMode: !!ROOM,
   buildStage: () => buildStage(false),
   onCalibrated: (ok) => { hmdCalibrated = ok; sendStatus(); },
   onPlaced: () => {
