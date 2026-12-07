@@ -130,6 +130,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Narrator } from './js/narrator.js';
 import { MapBoard } from './js/mapboard.js?v=7';
 import { PropStand } from './js/props.js?v=2';
+import { BgMusic } from './js/music.js?v=1';
 import { HMD, isHeadset } from './js/hmd.js?v=3';
 import { joinClass } from './js/classroom.js';
 
@@ -188,7 +189,7 @@ const MODELS = {
   // Хичээл «Тан, Сүн улс» (lessons/tangsong.json): эхлээд Ли Юань, дараа нь самбарын нөгөө талаас Жао Куанжин ярина;
   // яригч солигдоход газрын зураг хуйлагдаж, Сүн улсын зураг задарна
   // Урд нь 3D ширээн газрын зураг (lesson.map.table), Жао Куанжины хажууд Сүн улсын нээлтүүд эргэдэг тавцан дээр (lesson.props, js/props.js)
-  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=4' },
+  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=5' },
   // Жао Куанжин (Сүн улсыг үндэслэгч): дүрийн хуудаснаас Hunyuan3D-2mv + зурагнаас текстур, гарын ястай; малгайн урт далавчийг Blender-т нэмсэн
   zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=5', dist: 3.6, height: 1.85, look: 0.5 },
   // Эрдэмтэн: хуучин гэрэл зураг + видеоны дуугаар (tools/make-scholar.mjs)
@@ -364,6 +365,8 @@ async function syncCast() {
 }
 // Эд зүйлсийн тавцан (lesson.props): одоогийн өгүүлбэрт харгалзах эд зүйл (segment.props[өгүүлбэр])
 const props = new PropStand(loader);
+// Ярианы ард намуухан эртний хөгжим (lesson.music): яриа энэ төхөөрөмж дээр сонсогдож байх үед л (ангид бол багшийнхаас)
+const music = new BgMusic(() => narrator._ctx);
 let propRig = null;
 const xrProps = [];
 function propAt() {
@@ -788,7 +791,7 @@ $('xrExit').onclick = () => renderer.xr.getSession()?.end();
 
 // ?debug: хөгжүүлэлтийн үед төлөвийг console-оос шалгах
 if (new URLSearchParams(location.search).has('debug')) {
-  window.__ar = { THREE, scene, camera, holder, spin, renderer, mixers, onOrientation, showModel, narrator, instances, board, props, hmd, buildStage,
+  window.__ar = { THREE, scene, camera, holder, spin, renderer, mixers, onOrientation, showModel, narrator, instances, board, props, music, hmd, buildStage,
     get classLink() { return classLink; },
     get camInst() { return camInst; }, get current() { return current; },
     get gyroOn() { return gyroOn; }, get gyroActive() { return gyroActive; } };
@@ -825,6 +828,7 @@ renderer.setAnimationLoop((t, frame) => {
   instances.forEach((i) => i.updateMouth(!i.speaker || i.speaker === spk ? lvl : 0, dt));
   if (board.rigs.size) board.update(dt, boardShot(), narrator.playing);
   if (props.rigs.size) props.update(dt, propAt());
+  music.update(narrator.lesson?.music, narrator.playing && !narrator.muted && !narrator.quiet, narrator.speaking);
   if (hmd.active) hmd.update(frame);
   const sunT = hmd.active && hmd.center ? hmd.center : holder;   // сүүдрийн хүрээг харагдаж буй тайзан дээр
   sun.target = sunT;

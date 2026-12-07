@@ -97,10 +97,11 @@
 <script type="module">
 import { Narrator } from './js/narrator.js';
 import { hostClass } from './js/classroom.js';
+import { BgMusic } from './js/music.js?v=1';
 
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
-const LESSON = q.get('lesson') || 'lessons/tangsong.json?v=1';   // index.html-ийн MODELS.liyuananim.lesson-той ижил байх ёстой (бичлэгийн цаг)
+const LESSON = q.get('lesson') || 'lessons/tangsong.json?v=5';   // index.html-ийн MODELS.liyuananim.lesson-той ижил байх ёстой (бичлэгийн цаг)
 const MODEL = q.get('m') || 'liyuananim';
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -110,6 +111,9 @@ let room = (q.get('room') || lsGet('ar-turshilt-room') || String(1000 + Math.flo
 let host = null;
 
 const narrator = new Narrator({ onChange: render });
+// Ярианы ард намуухан эртний хөгжим (lesson.music) — багшийн төхөөрөмж (чанга яригч)-өөс яриатай хамт
+const music = new BgMusic(() => narrator._ctx);
+setInterval(() => music.update(narrator.lesson?.music, narrator.playing && !narrator.muted && !narrator.quiet, narrator.speaking), 100);
 function state() {
   const L = narrator.lesson, a = narrator._audio;
   let t = a ? a.currentTime : 0;
