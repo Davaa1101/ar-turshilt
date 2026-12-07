@@ -310,6 +310,22 @@ export class MapBoard {
     return a;
   }
 
+  // Сум: from -> to нумарсан (квадрат Безье), p (0..1) хүртэл зурсан цэгүүд. Нум дээш (хойд зүг) рүү, босоо сум бол
+  // зүүн зүг рүү тэвэрнэ; def.bend = нумын хэмжээ (уртын хувь, анхдагч 0.3, сөрөг бол нөгөө тал руу, 0 = шулуун)
+  _arc(def, p) {
+    const [x0, y0] = def.from, [x1, y1] = def.to, dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1;
+    let nx = dy / L, ny = -dx / L;
+    if (ny > 0 || (Math.abs(ny) < 1e-3 && nx < 0)) { nx = -nx; ny = -ny; }
+    const bend = def.bend ?? 0.3, b = Math.sign(bend) * Math.min(Math.abs(bend) * L, 220);
+    const cx = (x0 + x1) / 2 + nx * b, cy = (y0 + y1) / 2 + ny * b;
+    const n = Math.max(2, Math.ceil(32 * p)), out = [];
+    for (let i = 0; i <= n; i++) {
+      const t = (p * i) / n, u = 1 - t;
+      out.push([u * u * x0 + 2 * u * t * cx + t * t * x1, u * u * y0 + 2 * u * t * cy + t * t * y1]);
+    }
+    return out;
+  }
+
   _routeTip(def, p) {   // замын p (0..1) хэсгийн үзүүр (газрын зургийн px) ба тэр хүртэлх цэгүүд
     const pts = def.path, seg = [];
     let total = 0;
@@ -400,8 +416,7 @@ export class MapBoard {
       } else if (e.kind === 'arrow' || e.kind === 'route') {
         const def = (e.kind === 'arrow' ? cfg.arrows : cfg.routes)?.[e.name]; if (!def) continue;
         const p = ease(age / (def.dur || (e.kind === 'arrow' ? 1.2 : 4)));
-        const pts = (e.kind === 'arrow' ? [def.from, [def.from[0] + (def.to[0] - def.from[0]) * p, def.from[1] + (def.to[1] - def.from[1]) * p]]
-          : this._routeTip(def, p)).map(P);
+        const pts = (e.kind === 'arrow' ? this._arc(def, p) : this._routeTip(def, p)).map(P);
         ctx.globalAlpha = al; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
         if (def.dash) ctx.setLineDash([20, 14]);
         for (const [w, col] of [[14, 'rgba(255,255,255,.8)'], [8, def.color]]) {
