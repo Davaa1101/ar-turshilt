@@ -19,6 +19,7 @@ import * as THREE from 'three';
 
 const CW = 1280;          // canvas-ийн өргөн (px)
 const FOCUS_Y = 0.45;     // томруулахад anchor цэг самбарын голоос бага зэрэг дээр
+const NAME_LIFT = 0.02;   // ширээн дээр нэрс газрын товгороос хэр дээр хөвөх (м)
 const ARROW_DUR = 1.2;    // сум ургах хугацаа (сек) — самбар, ширээ хоёуланд ижил (сум бүрт def.dur)
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const easeOutBounce = (t) => { const n = 7.5625, d = 2.75; if (t < 1 / d) return n * t * t; if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75; if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375; return n * (t -= 2.625 / d) * t + 0.984375; };
@@ -83,18 +84,22 @@ export class MapBoard {
   preload(c) {
     if (!this._cache.has(c)) {
       // c.height: газрын бодит өндрийн саарал зураг (tools/dem/make_height.py) — ширээн дээр уул, өндөрлөг товойно
-      this._cache.set(c, Promise.all([loadImage(c.image), c.height ? loadImage(c.height).catch(() => null) : null]).then(([img, himg]) => {
+      // c.names / c.tableImage: ширээн дээр нэрс агаарт хөвөх атлас ба бичиггүй газрын зураг (tools/dem/make_names.py)
+      const names = c.names ? fetch(c.names).then((r) => r.json()).then((j) => loadImage(j.atlas).then((atlas) => ({ ...j, atlas }))).catch(() => null) : null;
+      this._cache.set(c, Promise.all([loadImage(c.image), c.height ? loadImage(c.height).catch(() => null) : null, names,
+        c.tableImage ? loadImage(c.tableImage).catch(() => null) : null]).then(([img, himg, nm, timg]) => {
         const regions = {};
         for (const [name, r] of Object.entries(c.regions || {})) regions[name] = this._regionMask(r, img);
-        return { img, regions, himg };
+        return { img, regions, himg, names: nm, timg };
       }));
     }
     return this._cache.get(c);
   }
 
   async _setContent(c) {
-    const { img, regions, himg } = await this.preload(c);
+    const { img, regions, himg, names, timg } = await this.preload(c);
     this.content = c; this.img = img; this.regions = regions; this.himg = himg; this.hTerrain = 0; this.hdata = null;
+    this.timg = names && timg ? timg : img; this.namesData = names;   // нэрс хөвөх бол ширээнд бичиггүй зураг
     if (himg) {   // 3D сумны эх, үзүүрийг газрын товгорын дээр тавихад
       const hc = document.createElement('canvas'); hc.width = himg.naturalWidth; hc.height = himg.naturalHeight;
       const hx = hc.getContext('2d', { willReadFrequently: true }); hx.drawImage(himg, 0, 0);
@@ -115,7 +120,7 @@ export class MapBoard {
     this.hLevel = {};
     this.cur = { x: this.IW / 2, y: this.IH / 2, z: 1 }; this.target = { ...this.cur };
     this.els.clear(); this.shotKey = null; this.follow = null;
-    this.rigs.forEach((g) => this._applyRig(g, ease(this.k)));
+    this.rigs.forEach((g) => { if (g.userData.kind === 'table') this._buildNames(g.userData); this._applyRig(g, ease(this.k)); });
     this.draw(performance.now() / 1000, true);
   }
 
@@ -200,9 +205,59 @@ export class MapBoard {
     for (const s of [-1, 1]) { const k = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.04, 16), gold); k.rotation.z = Math.PI / 2; k.position.x = s * 0.52; roller.add(k); }
     roller.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     top.add(roller);
-    const arrows = new THREE.Group(), pins = new THREE.Group(); top.add(arrows, pins);   // 3D сум, хотын тэмдэг (_update3D)
-    g.userData = { kind: 'table', map, roller, D, arrows, arrowMap: new Map(), pins, pinMap: new Map() };
+    const arrows = new THREE.Group(), pins = new THREE.Group(), labels = new THREE.Group(); top.add(arrows, pins, labels);   // 3D сум, хотын тэмдэг, шошго (_update3D)
+    g.userData = { kind: 'table', top, map, roller, D, arrows, arrowMap: new Map(), pins, pinMap: new Map(), labels, labelMap: new Map() };
+    this._buildNames(g.userData);
     return g;
+  }
+
+  // Зурагт хэвлэсэн нэрс: газрын товгороос (хүрээн доорх хамгийн өндөр цэгээс) 2 см дээр хавтгай хөвнө — нэг mesh (атлас)
+  _buildNames(u) {
+    if (u.names) { u.names.removeFromParent(); u.names.geometry.dispose(); u.names.material.map?.dispose(); u.names.material.dispose(); u.names = null; }
+    const N = this.namesData; if (!N || !this.content || !this.tW) return;
+    const [AW, AH] = N.size, z0 = -u.D / 2 - this.tD / 2, kz = this.tD / this.IH;
+    const pos = [], uv = [], idx = [];
+    for (const it of N.items) {
+      const [x0, y0, x1, y1] = it.box, [rx, ry, rw, rh] = it.rect;
+      let hmax = 0;
+      for (let py = y0; py <= y1; py += 4) for (let px = x0; px <= x1; px += 4) hmax = Math.max(hmax, this._terrainAt(px, py));
+      const y = 0.004 + this.table.relief * hmax + NAME_LIFT, b = pos.length / 3;
+      for (const [px, py, u0, v0] of [[x0, y0, rx, ry], [x1, y0, rx + rw, ry], [x1, y1, rx + rw, ry + rh], [x0, y1, rx, ry + rh]]) {
+        pos.push((px / this.IW - 0.5) * this.tW, y, z0 + py * kz); uv.push(u0 / AW, 1 - v0 / AH);
+      }
+      idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
+    const tex = new THREE.Texture(N.atlas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, opacity: 0, side: THREE.DoubleSide }));
+    mesh.renderOrder = 3; mesh.visible = false;
+    u.top.add(mesh); u.names = mesh;
+  }
+
+  // Хичээлийн шошго, оны туг (ширээн дээр): тусдаа хавтгай самбар болж газрын товгороос 2 см дээр хөвнө (зурагт зурахгүй)
+  _makeLabel3D(u, e, def, big) {
+    const fs = big ? 46 : def.size || 38, S = 2;   // canvas 2 дахин нягт (тод)
+    const font = `bold ${fs * S}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    const c = document.createElement('canvas'); let x = c.getContext('2d'); x.font = font;
+    const tw = x.measureText(def.text).width / S, bw = tw + 30, bh = fs + 20;
+    c.width = Math.ceil(bw * S) + 8; c.height = Math.ceil(bh * S) + 8; x = c.getContext('2d'); x.font = font;
+    x.fillStyle = big ? 'rgba(255,248,232,.95)' : 'rgba(255,255,255,.93)'; x.strokeStyle = def.color; x.lineWidth = (big ? 4 : 3) * S;
+    x.beginPath(); x.roundRect(4, 4, bw * S, bh * S, 10 * S); x.fill(); x.stroke();
+    x.fillStyle = def.color; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(def.text, 4 + bw * S / 2, 4 + bh * S / 2 + S);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const CWc = this.tcanvas.width, CH = this.tcanvas.height, m2 = this.tW / CWc;   // canvas px -> м
+    let [cx, cy] = big ? [CWc / 2, 14 + bh / 2] : [def.at[0] / this.IW * CWc, def.at[1] / this.IH * CH];
+    cx = clamp(cx, bw / 2 + 8, CWc - bw / 2 - 8); cy = clamp(cy, bh / 2 + 8, CH - bh / 2 - 8);
+    let hmax = 0;
+    const px0 = (cx - bw / 2) / CWc * this.IW, px1 = (cx + bw / 2) / CWc * this.IW, py0 = (cy - bh / 2) / CH * this.IH, py1 = (cy + bh / 2) / CH * this.IH;
+    for (let py = py0; py <= py1; py += 6) for (let px = px0; px <= px1; px += 6) hmax = Math.max(hmax, this._terrainAt(px, py));
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(c.width / S * m2, c.height / S * m2).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, opacity: 0 }));
+    const z0 = -u.D / 2 - this.tD / 2;
+    mesh.position.set((cx / CWc - 0.5) * this.tW, 0.004 + this.table.relief * (hmax + 0.08) + NAME_LIFT + 0.006, z0 + cy / CH * this.tD);
+    mesh.renderOrder = 4;
+    return { mesh, baseY: mesh.position.y, dispose() { mesh.geometry.dispose(); mesh.material.dispose(); tex.dispose(); } };
   }
 
   // Газрын зургийн px -> ширээний хавтангийн орон зай (газрын товгорын дээр)
@@ -276,6 +331,20 @@ export class MapBoard {
       }
       for (const [name, P] of u.pinMap) {
         if (!show || P.content !== cfg || !want.has(name)) { P.group.removeFromParent(); P.dispose(); u.pinMap.delete(name); }
+      }
+      // нэрс: зураг бүрэн задарч, товгор боссон үед гарч ирнэ
+      if (u.names) { const o = show ? Math.pow(this.hTerrain ?? 1, 4) : 0; u.names.material.opacity = o; u.names.visible = o > 0.01; }
+      // шошго, туг
+      for (const [k, L] of u.labelMap) {
+        if (!show || L.content !== cfg || !this.els.has(k)) { L.mesh.removeFromParent(); L.dispose(); u.labelMap.delete(k); }
+      }
+      if (show) for (const [k, e] of this.els) {
+        if ((e.kind !== 'label' && e.kind !== 'banner') || now < e.t0) continue;
+        const def = e.kind === 'label' ? cfg.labels?.[e.name] : { text: e.name, color: '#b71c1c' };
+        if (!def) continue;
+        let L = u.labelMap.get(k);
+        if (!L) { L = this._makeLabel3D(u, e, def, e.kind === 'banner'); L.content = cfg; u.labels.add(L.mesh); u.labelMap.set(k, L); }
+        const al = this._alpha(e, now); L.mesh.material.opacity = al; L.mesh.position.y = L.baseY + (1 - al) * 0.015;
       }
       if (!show) continue;
       for (const [name, w] of want) {
@@ -486,7 +555,7 @@ export class MapBoard {
     }
     if (this.table) {
       const rects = [];
-      this._paint(this.tctx, this.tcanvas, 0, 0, IW, IH, 1, now, { noArrows: true, rects });
+      this._paint(this.tctx, this.tcanvas, 0, 0, IW, IH, 1, now, { noArrows: true, noLabels: true, rects, base: this.timg });
       this.ttex.needsUpdate = true;
       this._drawHeights(dt, rects);
     }
@@ -498,11 +567,12 @@ export class MapBoard {
     const { img } = this, cfg = this.content, CWc = cv.width, CH = cv.height, s = CWc / sw;
     const P = (p) => [(p[0] - sx) * s, (p[1] - sy) * s];
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash([]);
-    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, CWc, CH);
+    ctx.drawImage(opts.base || img, sx, sy, sw, sh, 0, 0, CWc, CH);
     const order = ['dim', 'glow', 'route', 'arrow', 'ring', 'pulse', 'label', 'banner'];
     const els = [...this.els.values()].sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind));
     for (const e of els) {
       if (opts.noArrows && e.kind === 'arrow') continue;
+      if (opts.noLabels && (e.kind === 'label' || e.kind === 'banner')) continue;
       const al = this._alpha(e, now);
       if (al <= 0) continue;
       const age = now - e.t0;

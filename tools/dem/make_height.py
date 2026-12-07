@@ -37,6 +37,8 @@ CONTROL = {
 }
 SMOOTH = {"song": 0.3, "tang": 2.0}
 WHITE_BOX = {"tang"}   # цагаан тайлбарын хайрцагтай зураг (Сүн улсынх газар нь цагаан тул хамаарахгүй)
+# Нэрс ширээн дээр агаарт хөвдөг болсон (make_names.py) тул доорх газрыг тэгшлэх шаардлагагүй — товгор байгалийн хэвээр
+FLATTEN_NAMES = False
 # Автоматаар олдоогүй (налуу, бүдэг) нэрсийн хүрээ, газрын зургийн бүтэн нягтын px: (x0, y0, x1, y1)
 EXTRA_FLAT = {"tang": [(345, 900, 485, 950), (430, 745, 585, 825), (1048, 392, 1168, 448), (1300, 335, 1380, 368), (1255, 250, 1380, 280)]}
 
@@ -114,8 +116,8 @@ def main(names):
                     flat_m[sl] = 1; flat_v[sl] = hn[sl].mean(); boxes.append((sl[1].start, sl[0].start, sl[1].stop, sl[0].stop))
         wgt = np.clip(ndimage.gaussian_filter(flat_m, 1.5) * 1.6, 0, 1)
         lvl = ndimage.gaussian_filter(flat_v * flat_m, 1.5) / np.maximum(ndimage.gaussian_filter(flat_m, 1.5), 1e-4)
-        hn = hn * (1 - wgt) + lvl * wgt
-        print(name, f"flattened {len(boxes)} name boxes")
+        if FLATTEN_NAMES: hn = hn * (1 - wgt) + lvl * wgt
+        print(name, f"{len(boxes)} name boxes" + (" flattened" if FLATTEN_NAMES else " (not flattened: names float, make_names.py)"))
         out = os.path.join(ROOT, "media", name, "height.png")
         Image.fromarray(np.clip(hn * 255 + 0.5, 0, 255).astype(np.uint8)).save(out, optimize=True)
         print(name, "->", out, f"{w}x{h}", f"{os.path.getsize(out) // 1024} KB")
