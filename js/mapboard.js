@@ -19,6 +19,7 @@ import * as THREE from 'three';
 
 const CW = 1280;          // canvas-ийн өргөн (px)
 const FOCUS_Y = 0.45;     // томруулахад anchor цэг самбарын голоос бага зэрэг дээр
+const ARROW3D_DUR = 2.2;  // ширээн дээрх 3D сум ургах хугацаа (сек)
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -51,7 +52,7 @@ export class MapBoard {
     // ширээний товгор: бүсийн өндрийн зураг (саарал), displacementMap болно
     this.hcanvas = document.createElement('canvas');
     this.hcanvas.width = 512; this.hcanvas.height = Math.round(512 * 0.617);
-    this.hctx = this.hcanvas.getContext('2d');
+    this.hctx = this.hcanvas.getContext('2d', { willReadFrequently: true });
     this.htex = new THREE.CanvasTexture(this.hcanvas);
     this.hLevel = {};
     // ширээний зураг: үргэлж бүтэн (томруулахгүй), тусдаа canvas
@@ -92,7 +93,12 @@ export class MapBoard {
 
   async _setContent(c) {
     const { img, regions, himg } = await this.preload(c);
-    this.content = c; this.img = img; this.regions = regions; this.himg = himg; this.hTerrain = 0;
+    this.content = c; this.img = img; this.regions = regions; this.himg = himg; this.hTerrain = 0; this.hdata = null;
+    if (himg) {   // 3D сумны эх, үзүүрийг газрын товгорын дээр тавихад
+      const hc = document.createElement('canvas'); hc.width = himg.naturalWidth; hc.height = himg.naturalHeight;
+      const hx = hc.getContext('2d', { willReadFrequently: true }); hx.drawImage(himg, 0, 0);
+      this.hdata = { w: hc.width, h: hc.height, d: hx.getImageData(0, 0, hc.width, hc.height).data };
+    }
     this.IW = img.naturalWidth; this.IH = img.naturalHeight;
     // самбарын хүрээнд (өргөн W, өндөр maxH) багтаана — босоо зураг нарийн, хажууд нь торгон хүрээ үлдэнэ
     this.Hm = Math.min(this.W * this.IH / this.IW, this.maxH); this.Wm = this.Hm * this.IW / this.IH;
@@ -193,8 +199,73 @@ export class MapBoard {
     for (const s of [-1, 1]) { const k = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.04, 16), gold); k.rotation.z = Math.PI / 2; k.position.x = s * 0.52; roller.add(k); }
     roller.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     top.add(roller);
-    g.userData = { kind: 'table', map, roller, D };
+    const arrows = new THREE.Group(); top.add(arrows);   // ширээн дээгүүр нисэх 3D сумнууд (_updateArrows3D)
+    g.userData = { kind: 'table', map, roller, D, arrows, arrowMap: new Map() };
     return g;
+  }
+
+  // Газрын зургийн px -> ширээний хавтангийн орон зай (газрын товгорын дээр)
+  _tablePt(u, px, py) {
+    const z0 = -u.D / 2 - this.tD / 2;
+    return new THREE.Vector3((px / this.IW - 0.5) * this.tW, 0.016 + this.table.relief * this._terrainAt(px, py), z0 + (py / this.IH) * this.tD);
+  }
+  _terrainAt(px, py) {
+    const H = this.hdata; if (!H) return 0;
+    const x = clamp(Math.round(px / this.IW * H.w), 0, H.w - 1), y = clamp(Math.round(py / this.IH * H.h), 0, H.h - 1);
+    return H.d[(y * H.w + x) * 4] / 255;
+  }
+
+  // Ширээний сум: газрын зургийн дээгүүр агаараар нумарч нисэх хоолой (from -> to). Эхнээсээ үзүүр рүүгээ урсаж ургана
+  // (ARROW3D_DUR сек), үзүүрт нь конус; бүрэн зурагдсаны дараа гэрэлт бөмбөлөг сумын дагуу дахин дахин гүйнэ.
+  // Оргилын өндөр = хэвтээ уртын 0.35 (5–35 см), def.lift-ээр өөрчилнө. Газрын зураг дээр сүүдэр нь тусна.
+  _makeArrow3D(u, def) {
+    const S = this._tablePt(u, ...def.from), E = this._tablePt(u, ...def.to);
+    const d = Math.hypot(E.x - S.x, E.z - S.z), top = Math.max(S.y, E.y) + clamp(d * 0.35, 0.05, 0.35) * (def.lift ?? 1);
+    const C = new THREE.Vector3((S.x + E.x) / 2, 2 * top - (S.y + E.y) / 2, (S.z + E.z) / 2);
+    const curve = new THREE.QuadraticBezierCurve3(S, C, E);
+    const TS = 90, RS = 10, r = 0.01, col = new THREE.Color(def.color);
+    const geo = new THREE.TubeGeometry(curve, TS, r, RS, false), rim = new THREE.TubeGeometry(curve, TS, r * 1.55, RS, false);
+    const mat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.45, roughness: 0.45, transparent: true });
+    const white = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, transparent: true, opacity: 0.85 });
+    const tube = new THREE.Mesh(geo, mat), edge = new THREE.Mesh(rim, white);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(r * 3.2, r * 8, 18), mat);
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(r * 1.9, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, toneMapped: false }));
+    tube.castShadow = head.castShadow = true;
+    const group = new THREE.Group(); group.add(edge, tube, head, glow);
+    const up = new THREE.Vector3(0, 1, 0), tan = new THREE.Vector3();
+    return {
+      group,
+      set(p, al, after) {
+        const n = Math.max(1, Math.round(p * TS));
+        geo.setDrawRange(0, n * RS * 6); rim.setDrawRange(0, n * RS * 6);
+        const tp = n / TS, pt = curve.getPoint(tp); curve.getTangent(tp, tan);
+        head.position.copy(pt).addScaledVector(tan, r * 3); head.quaternion.setFromUnitVectors(up, tan); head.visible = p > 0.03;
+        mat.opacity = al; white.opacity = 0.85 * al; glow.material.opacity = al;
+        glow.visible = after > 0;
+        if (glow.visible) { const ph = (after / 1.6) % 1; glow.position.copy(curve.getPoint(ph)); glow.scale.setScalar(0.5 + 0.7 * Math.sin(ph * Math.PI)); }
+      },
+      dispose() { [geo, rim, head.geometry, glow.geometry].forEach((x) => x.dispose()); [mat, white, glow.material].forEach((x) => x.dispose()); },
+    };
+  }
+
+  // Хүрээ бүрт: идэвхтэй сум (this.els-ийн arrow) бүрт ширээн дээр 3D сум үүсгэж/шинэчилж, алга болсныг устгана
+  _updateArrows3D(now) {
+    const cfg = this.content, show = !this.closing && this.k > 0.98;
+    for (const g of this.rigs) {
+      const u = g.userData; if (u.kind !== 'table') continue;
+      for (const [name, A] of u.arrowMap) {
+        if (!show || A.content !== cfg || !this.els.has('arrow:' + name)) { A.group.removeFromParent(); A.dispose(); u.arrowMap.delete(name); }
+      }
+      if (!show) continue;
+      for (const e of this.els.values()) {
+        if (e.kind !== 'arrow' || now < e.t0) continue;
+        const def = cfg.arrows?.[e.name]; if (!def) continue;
+        let A = u.arrowMap.get(e.name);
+        if (!A) { A = this._makeArrow3D(u, def); A.content = cfg; u.arrows.add(A.group); u.arrowMap.set(e.name, A); }
+        const dur = def.dur3d || ARROW3D_DUR;
+        A.set(ease((now - e.t0) / dur), this._alpha(e, now), now - e.t0 - dur);
+      }
+    }
   }
 
   _createBoard() {
@@ -294,11 +365,13 @@ export class MapBoard {
         this._setContent(c.next).then(() => { if (this.closing === c) { this.closing = null; this._openT = performance.now() / 1000; } });
       }
       if (now - this._drawn >= 1 / 30) this.draw(now);
+      if (this.table) this._updateArrows3D(now);
       return;
     }
     if (playing && !this.open) { this.open = true; this._openT = now; }
     if (this.open && this.k < 1) this._setK(Math.min(1, (now - this._openT) / 1.8));   // бодит цагаар (удаан төхөөрөмжид ч 1.8 сек)
     if (sel) this.setShot(sel.shot, sel.key);
+    if (this.table) this._updateArrows3D(now);
     if (now - this._drawn < 1 / 30) return;   // 30 fps хангалттай
     this.draw(now);
   }
@@ -368,14 +441,16 @@ export class MapBoard {
       this.tex.needsUpdate = true;
     }
     if (this.table) {
-      this._paint(this.tctx, this.tcanvas, 0, 0, IW, IH, 1, now);
+      const rects = [];
+      this._paint(this.tctx, this.tcanvas, 0, 0, IW, IH, 1, now, { noArrows: true, rects });
       this.ttex.needsUpdate = true;
-      this._drawHeights(dt);
+      this._drawHeights(dt, rects);
     }
   }
 
   // Газрын зургийн (sx, sy, sw, sh) хэсгийг canvas руу зурж, дээр нь одоогийн элементүүдийг (бүс, хот, сум, зам, шошго) зурна
-  _paint(ctx, cv, sx, sy, sw, sh, z, now) {
+  // opts.noArrows: сумыг зурахгүй (ширээн дээр 3D-ээр); opts.rects: шошго, тугны хүрээг цуглуулна (доорх товгорыг тэгшлэх)
+  _paint(ctx, cv, sx, sy, sw, sh, z, now, opts = {}) {
     const { img } = this, cfg = this.content, CWc = cv.width, CH = cv.height, s = CWc / sw;
     const P = (p) => [(p[0] - sx) * s, (p[1] - sy) * s];
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash([]);
@@ -383,6 +458,7 @@ export class MapBoard {
     const order = ['dim', 'glow', 'route', 'arrow', 'ring', 'pulse', 'label', 'banner'];
     const els = [...this.els.values()].sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind));
     for (const e of els) {
+      if (opts.noArrows && e.kind === 'arrow') continue;
       const al = this._alpha(e, now);
       if (al <= 0) continue;
       const age = now - e.t0;
@@ -439,6 +515,7 @@ export class MapBoard {
         const tw = ctx.measureText(def.text).width, bw = tw + 30, bh = fs + 20;
         let [x, y] = big ? [CWc / 2, 14 + bh / 2] : P(def.at);
         x = clamp(x, bw / 2 + 8, CWc - bw / 2 - 8); y = clamp(y, bh / 2 + 8, CH - bh / 2 - 8) + (1 - al) * 10;
+        opts.rects?.push({ x0: x - bw / 2, y0: y - bh / 2, x1: x + bw / 2, y1: y + bh / 2, al });
         ctx.globalAlpha = al;
         ctx.fillStyle = big ? 'rgba(255,248,232,.95)' : 'rgba(255,255,255,.93)';
         ctx.strokeStyle = def.color; ctx.lineWidth = big ? 4 : 3;
@@ -451,7 +528,7 @@ export class MapBoard {
 
   // Ширээний товгор (бүтэн зураг, тогтмол): газрын бодит өндөр (content.height) байвал түүгээр, гэрэлтэж буй улс бага зэрэг
   // дээш өргөгдөнө; өндрийн зураггүй бол бүс бүр товойно. Зураг солигдох/хуйлагдах үед товгор доошилно.
-  _drawHeights(dt) {
+  _drawHeights(dt, rects) {
     const h = this.hctx, HW = this.hcanvas.width, HH = this.hcanvas.height, open = this.closing ? 0 : 1;
     const active = (kind, name) => { for (const e of this.els.values()) if (e.kind === kind && e.name === name && e.out == null) return true; return false; };
     const a = 1 - Math.exp(-dt / 0.45);
@@ -471,6 +548,17 @@ export class MapBoard {
       h.globalAlpha = v; h.drawImage(R.height, 0, 0, R.height.width, R.height.height, 0, 0, HW, HH);
     }
     h.globalAlpha = 1; h.globalCompositeOperation = 'source-over';
+    // хичээлийн шошго, туг: доорх товгорыг хүрээн доторх хамгийн өндөр цэгийн түвшинд тэгшилнэ (бичиг долгионтохгүй)
+    const kx = HW / this.tcanvas.width, ky = HH / this.tcanvas.height;
+    for (const r of rects || []) {
+      const x0 = Math.max(0, Math.floor(r.x0 * kx) - 1), y0 = Math.max(0, Math.floor(r.y0 * ky) - 1);
+      const x1 = Math.min(HW, Math.ceil(r.x1 * kx) + 1), y1 = Math.min(HH, Math.ceil(r.y1 * ky) + 1);
+      if (x1 <= x0 || y1 <= y0) continue;
+      const d = h.getImageData(x0, y0, x1 - x0, y1 - y0).data; let m = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] > m) m = d[i];
+      h.globalAlpha = r.al; h.fillStyle = `rgb(${m},${m},${m})`; h.fillRect(x0, y0, x1 - x0, y1 - y0);
+    }
+    h.globalAlpha = 1;
     this.htex.needsUpdate = true;
   }
 }

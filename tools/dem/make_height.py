@@ -36,6 +36,9 @@ CONTROL = {
     },
 }
 SMOOTH = {"song": 0.3, "tang": 2.0}
+WHITE_BOX = {"tang"}   # цагаан тайлбарын хайрцагтай зураг (Сүн улсынх газар нь цагаан тул хамаарахгүй)
+# Автоматаар олдоогүй (налуу, бүдэг) нэрсийн хүрээ, газрын зургийн бүтэн нягтын px: (x0, y0, x1, y1)
+EXTRA_FLAT = {"tang": [(345, 900, 485, 950), (430, 745, 585, 825), (1048, 392, 1168, 448), (1300, 335, 1380, 368), (1255, 250, 1380, 280)]}
 
 
 def load_dem():
@@ -86,6 +89,33 @@ def main(names):
         hn = (np.clip(elev, 0, 6500) / 6500) ** 0.7
         hn = np.where(land, np.maximum(hn, 0.04), 0.0)                 # хуурай газар далайгаас бага зэрэг дээш
         hn = ndimage.gaussian_filter(hn, 1.0)
+        # Нэрс (зурагт хэвлэсэн бичиг) уулын товгор дээр долгионтохгүйн тулд бичгийн доорх хэсгийг тэгшилнэ: бараан,
+        # өнгөгүй пикселийг үгээр нийлүүлж (хэвтээ closing), үгийн хэмжээтэй бүлгийн хүрээг тухайн хүрээний дундаж өндрөөр
+        # тэгшлээд ирмэгийг зөөлрүүлнэ. Урт шугам (хил, гол) үгийн хэмжээнээс том тул хөндөгдөхгүй.
+        lum = a.mean(2); sat = a.max(2) - a.min(2)
+        dark = (lum < 100) & (sat < 70)
+        words = ndimage.binary_closing(dark, structure=np.ones((3, 9)))
+        lab, nl = ndimage.label(words)
+        flat_m = np.zeros_like(hn); flat_v = np.zeros_like(hn); boxes = []
+        for i, sl in enumerate(ndimage.find_objects(lab)):
+            hh, ww = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+            dens = dark[sl].sum() / max(1, hh * ww)
+            if not (5 <= hh <= 44 and 6 <= ww <= 240 and dens > 0.1): continue   # 44: налуу бичиг (Гималай)
+            y0, y1 = max(0, sl[0].start - 4), min(h, sl[0].stop + 4); x0, x1 = max(0, sl[1].start - 5), min(w, sl[1].stop + 5)
+            flat_m[y0:y1, x0:x1] = 1; flat_v[y0:y1, x0:x1] = hn[y0:y1, x0:x1].mean(); boxes.append((x0, y0, x1, y1))
+        for (x0, y0, x1, y1) in EXTRA_FLAT.get(name, []):
+            sl = (slice(int(y0 * s), int(y1 * s)), slice(int(x0 * s), int(x1 * s)))
+            flat_m[sl] = 1; flat_v[sl] = hn[sl].mean(); boxes.append((sl[1].start, sl[0].start, sl[1].stop, sl[0].stop))
+        if name in WHITE_BOX:   # тайлбарын цагаан хайрцаг (Тан улсын зургийн зүүн доод буланд)
+            wb = ndimage.binary_opening((lum > 232) & (sat < 30), iterations=3)
+            lab2, _ = ndimage.label(wb)
+            for sl in ndimage.find_objects(lab2):
+                if (sl[0].stop - sl[0].start) * (sl[1].stop - sl[1].start) > 4000:
+                    flat_m[sl] = 1; flat_v[sl] = hn[sl].mean(); boxes.append((sl[1].start, sl[0].start, sl[1].stop, sl[0].stop))
+        wgt = np.clip(ndimage.gaussian_filter(flat_m, 1.5) * 1.6, 0, 1)
+        lvl = ndimage.gaussian_filter(flat_v * flat_m, 1.5) / np.maximum(ndimage.gaussian_filter(flat_m, 1.5), 1e-4)
+        hn = hn * (1 - wgt) + lvl * wgt
+        print(name, f"flattened {len(boxes)} name boxes")
         out = os.path.join(ROOT, "media", name, "height.png")
         Image.fromarray(np.clip(hn * 255 + 0.5, 0, 255).astype(np.uint8)).save(out, optimize=True)
         print(name, "->", out, f"{w}x{h}", f"{os.path.getsize(out) // 1024} KB")
@@ -96,6 +126,7 @@ def main(names):
         d = ImageDraw.Draw(dbg)
         coast = land ^ ndimage.binary_erosion(land, iterations=1)
         dbg_a = np.asarray(dbg).copy(); dbg_a[coast] = (0, 90, 255); dbg = Image.fromarray(dbg_a); d = ImageDraw.Draw(dbg)
+        for bx in boxes: d.rectangle(bx, outline=(255, 0, 255))
         for k, (px, py, la, lo) in CONTROL[name].items():
             d.ellipse([px * s - 4, py * s - 4, px * s + 4, py * s + 4], outline=(255, 0, 0), width=2); d.text((px * s + 5, py * s - 6), k, fill=(255, 0, 0))
         dbg.save(os.path.join(DEBUG, f"{name}_shade.png"))
