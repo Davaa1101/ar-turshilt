@@ -30,7 +30,7 @@
     "_comment": "Тан улс (Ли Юань): «Тан улс.docx» (Зураг 3.26. Тан улс VII-X зуун). Координат = media/tang/map.jpg-ийн пиксел (1724x1064, дээд зүүн булангаас). board: самбарын өргөн (м), газрын зургийн дээд ирмэгийн өндөр (top, м), самбарын төв дүрээс баруун тийш (x) ба хойш (z, м); stage — дүр+самбарын хэвтээ хүрээ (м, дүрээс) — камерын горим, AR-д энэ хүрээний голыг төвд тавина; modelYaw — дүрийг самбар тийш бага зэрэг эргүүлэх (градус); viewDist/lookY — камерын горимд хамгийн бага зай ба харах өндөр (м).",
     "image": "media/tang/map.jpg",
     "height": "media/tang/height.png",
-    "names": "media/tang/names.json",
+    "names": "media/tang/names.json?v=3",
     "tableImage": "media/tang/map_table.jpg",
     "board": {
       "width": 2.2,
@@ -260,8 +260,8 @@
       "_comment": "Эх сурвалж: «Жао Куанжин.docx» (Зураг 5–8). Координат = media/song/map.jpg-ийн пиксел (954x972).",
       "image": "media/song/map.jpg",
       "height": "media/song/height.png",
-      "names": "media/song/names.json",
-      "tableImage": "media/song/map_table.jpg",
+      "names": "media/song/names.json?v=3",
+      "tableImage": "media/song/map_table.jpg?v=2",
       "regions": {
         "song": {
           "rule": "pink",

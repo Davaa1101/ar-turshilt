@@ -20,6 +20,12 @@ import * as THREE from 'three';
 const CW = 1280;          // canvas-ийн өргөн (px)
 const FOCUS_Y = 0.45;     // томруулахад anchor цэг самбарын голоос бага зэрэг дээр
 const NAME_LIFT = 0.02;   // ширээн дээр нэрс газрын товгороос хэр дээр хөвөх (м)
+// Ширээн дээрх нэрс: тод фонтоор шинээр зурна (сурах бичгийн бүдэг үсэг биш). Үсгийн хэмжээ (м), өнгө төрлөөр;
+// бараан үсэг + цагаан хүрээ; тэнгис, мөрөн налуу цэнхэр. Суугаа үзэгчид уншигдахаар үзэгч рүү NAME_TILT градус хазайна.
+const NAME_SIZE = { country: 0.07, region: 0.052, city: 0.038, sea: 0.046, river: 0.032 };
+const NAME_COLOR = { country: '#6b1d0e', region: '#3b2614', city: '#1c1a18', sea: '#15507f', river: '#18608f' };
+const NAME_TILT = 40, NAME_PPM = 1800;   // градус; canvas px / метр (тод)
+const NAME_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const ARROW_DUR = 1.2;    // сум ургах хугацаа (сек) — самбар, ширээ хоёуланд ижил (сум бүрт def.dur)
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const easeOutBounce = (t) => { const n = 7.5625, d = 2.75; if (t < 1 / d) return n * t * t; if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75; if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375; return n * (t -= 2.625 / d) * t + 0.984375; };
@@ -85,7 +91,7 @@ export class MapBoard {
     if (!this._cache.has(c)) {
       // c.height: газрын бодит өндрийн саарал зураг (tools/dem/make_height.py) — ширээн дээр уул, өндөрлөг товойно
       // c.names / c.tableImage: ширээн дээр нэрс агаарт хөвөх атлас ба бичиггүй газрын зураг (tools/dem/make_names.py)
-      const names = c.names ? fetch(c.names).then((r) => r.json()).then((j) => loadImage(j.atlas).then((atlas) => ({ ...j, atlas }))).catch(() => null) : null;
+      const names = c.names ? fetch(c.names).then((r) => r.json()).catch(() => null) : null;
       this._cache.set(c, Promise.all([loadImage(c.image), c.height ? loadImage(c.height).catch(() => null) : null, names,
         c.tableImage ? loadImage(c.tableImage).catch(() => null) : null]).then(([img, himg, nm, timg]) => {
         const regions = {};
@@ -214,25 +220,69 @@ export class MapBoard {
   // Зурагт хэвлэсэн нэрс: газрын товгороос (хүрээн доорх хамгийн өндөр цэгээс) 2 см дээр хавтгай хөвнө — нэг mesh (атлас)
   _buildNames(u) {
     if (u.names) { u.names.removeFromParent(); u.names.geometry.dispose(); u.names.material.map?.dispose(); u.names.material.dispose(); u.names = null; }
-    const N = this.namesData; if (!N || !this.content || !this.tW) return;
-    const [AW, AH] = N.size, z0 = -u.D / 2 - this.tD / 2, kz = this.tD / this.IH;
-    const pos = [], uv = [], idx = [];
-    for (const it of N.items) {
-      const [x0, y0, x1, y1] = it.box, [rx, ry, rw, rh] = it.rect;
+    const N = this.namesData; if (!N?.items || !this.content || !this.tW) return;
+    const P = NAME_PPM, tilt = THREE.MathUtils.degToRad(this.table.nameTilt ?? NAME_TILT), ct = Math.cos(tilt), st = Math.sin(tilt);
+    // 1. нэр бүрийг тусдаа canvas-д зурж, нэг атлас руу (тавиурын аргаар) багцлана
+    const pcs = N.items.map((it) => (it.legend ? this._legendCanvas(it.legend, P) : this._nameCanvas(it, P)));
+    const AW = 4096, pad = 6; let x = 0, y = 0, rowh = 0; const at = [];
+    pcs.forEach((c) => { if (x + c.width + pad > AW) { x = 0; y += rowh + pad; rowh = 0; } at.push([x, y]); x += c.width + pad; rowh = Math.max(rowh, c.height); });
+    const atlas = document.createElement('canvas'); atlas.width = AW; atlas.height = Math.max(4, y + rowh);
+    const ax = atlas.getContext('2d'); pcs.forEach((c, i) => ax.drawImage(c, at[i][0], at[i][1]));
+    // 2. дөрвөлжин бүрийг үзэгч рүү хазайлгаж, доод ирмэгийг доорх хамгийн өндөр газраас NAME_LIFT дээр тавина
+    const z0 = -u.D / 2 - this.tD / 2, pos = [], uv = [], idx = [];
+    N.items.forEach((it, i) => {
+      const c = pcs[i], w = c.width / P, h = c.height / P, [bx0, by0, bx1, by1] = it.box;
+      const cx = (bx0 + bx1) / 2 + (it.offset?.[0] || 0), cy = (by0 + by1) / 2 + (it.offset?.[1] || 0);   // offset: давхцахгүй зөөсөн
+      const X = (cx / this.IW - 0.5) * this.tW, Z = z0 + cy / this.IH * this.tD;
+      const hw = w / 2 / this.tW * this.IW, hd = h * ct / 2 / this.tD * this.IH;   // газрын зураг дээрх ул мөр (px)
       let hmax = 0;
-      for (let py = y0; py <= y1; py += 4) for (let px = x0; px <= x1; px += 4) hmax = Math.max(hmax, this._terrainAt(px, py));
-      const y = 0.004 + this.table.relief * hmax + NAME_LIFT, b = pos.length / 3;
-      for (const [px, py, u0, v0] of [[x0, y0, rx, ry], [x1, y0, rx + rw, ry], [x1, y1, rx + rw, ry + rh], [x0, y1, rx, ry + rh]]) {
-        pos.push((px / this.IW - 0.5) * this.tW, y, z0 + py * kz); uv.push(u0 / AW, 1 - v0 / AH);
-      }
-      idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
-    }
+      for (let py = cy - hd; py <= cy + hd; py += 5) for (let px = cx - hw; px <= cx + hw; px += 5) hmax = Math.max(hmax, this._terrainAt(px, py));
+      const base = 0.004 + this.table.relief * hmax + NAME_LIFT, zb = Z + h * ct / 2, b = pos.length / 3;
+      pos.push(X - w / 2, base, zb, X + w / 2, base, zb, X + w / 2, base + h * st, zb - h * ct, X - w / 2, base + h * st, zb - h * ct);
+      const u0 = at[i][0] / AW, u1 = (at[i][0] + c.width) / AW, vt = 1 - at[i][1] / atlas.height, vb = 1 - (at[i][1] + c.height) / atlas.height;
+      uv.push(u0, vb, u1, vb, u1, vt, u0, vt);
+      idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
-    const tex = new THREE.Texture(N.atlas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
+    const tex = new THREE.CanvasTexture(atlas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, opacity: 0, side: THREE.DoubleSide }));
     mesh.renderOrder = 3; mesh.visible = false;
     u.top.add(mesh); u.names = mesh;
+  }
+
+  // Нэг нэр: бараан үсэг, зузаан цагаан хүрээ (ямар ч өнгөтэй газар дээр уншигдана)
+  _nameCanvas(it, P) {
+    const kind = NAME_SIZE[it.kind] ? it.kind : 'city', fs = Math.round(NAME_SIZE[kind] * P);
+    const font = `${kind === 'sea' || kind === 'river' ? 'italic ' : ''}bold ${fs}px ${NAME_FONT}`;
+    const c = document.createElement('canvas'); let x = c.getContext('2d'); x.font = font;
+    c.width = Math.ceil(x.measureText(it.text).width + fs * 0.6); c.height = Math.ceil(fs * 1.45);
+    x = c.getContext('2d'); x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    x.strokeStyle = 'rgba(255,255,255,0.96)'; x.lineWidth = fs * 0.22; x.strokeText(it.text, c.width / 2, c.height / 2);
+    x.fillStyle = NAME_COLOR[kind]; x.fillText(it.text, c.width / 2, c.height / 2);
+    return c;
+  }
+
+  // Тайлбарын хайрцаг: цаасан дэвсгэр, гарчиг, өнгөт дөрвөлжин / улаан цэгтэй мөрүүд
+  _legendCanvas(lg, P) {
+    const ft = Math.round(0.028 * P), fr = Math.round(0.024 * P), pad = Math.round(0.014 * P), sw = Math.round(0.026 * P), gap = Math.round(0.01 * P);
+    const c = document.createElement('canvas'); let x = c.getContext('2d');
+    x.font = `bold ${ft}px ${NAME_FONT}`; let wmax = x.measureText(lg.title).width;
+    x.font = `bold ${fr}px ${NAME_FONT}`; for (const [, t] of lg.rows) wmax = Math.max(wmax, sw + gap + x.measureText(t).width);
+    const lh = Math.round(fr * 1.5);
+    c.width = Math.ceil(wmax + pad * 2); c.height = Math.ceil(pad * 2 + ft * 1.4 + lg.rows.length * lh);
+    x = c.getContext('2d');
+    x.fillStyle = 'rgba(255,250,236,0.96)'; x.strokeStyle = '#5a3a1a'; x.lineWidth = Math.round(0.003 * P);
+    x.beginPath(); x.roundRect(x.lineWidth, x.lineWidth, c.width - 2 * x.lineWidth, c.height - 2 * x.lineWidth, pad * 0.6); x.fill(); x.stroke();
+    x.textBaseline = 'middle'; x.fillStyle = '#2a1a0c'; x.font = `bold ${ft}px ${NAME_FONT}`; x.fillText(lg.title, pad, pad + ft * 0.6);
+    x.font = `bold ${fr}px ${NAME_FONT}`;
+    lg.rows.forEach(([col, t], i) => {
+      const yy = pad + ft * 1.4 + i * lh + lh / 2;
+      if (col.startsWith('dot:')) { x.fillStyle = col.slice(4); x.beginPath(); x.arc(pad + sw / 2, yy, sw * 0.32, 0, Math.PI * 2); x.fill(); }
+      else { x.fillStyle = col; x.fillRect(pad, yy - sw / 2, sw, sw); x.strokeStyle = 'rgba(0,0,0,.35)'; x.lineWidth = 2; x.strokeRect(pad, yy - sw / 2, sw, sw); }
+      x.fillStyle = '#2a1a0c'; x.fillText(t, pad + sw + gap, yy);
+    });
+    return c;
   }
 
   // Хичээлийн шошго, оны туг (ширээн дээр): тусдаа хавтгай самбар болж газрын товгороос 2 см дээр хөвнө (зурагт зурахгүй)
@@ -252,10 +302,11 @@ export class MapBoard {
     let hmax = 0;
     const px0 = (cx - bw / 2) / CWc * this.IW, px1 = (cx + bw / 2) / CWc * this.IW, py0 = (cy - bh / 2) / CH * this.IH, py1 = (cy + bh / 2) / CH * this.IH;
     for (let py = py0; py <= py1; py += 6) for (let px = px0; px <= px1; px += 6) hmax = Math.max(hmax, this._terrainAt(px, py));
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(c.width / S * m2, c.height / S * m2).rotateX(-Math.PI / 2),
+    const tilt = THREE.MathUtils.degToRad(this.table.nameTilt ?? NAME_TILT), ph = c.height / S * m2;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(c.width / S * m2, ph).rotateX(-Math.PI / 2 + tilt),
       new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, opacity: 0 }));
     const z0 = -u.D / 2 - this.tD / 2;
-    mesh.position.set((cx / CWc - 0.5) * this.tW, 0.004 + this.table.relief * (hmax + 0.08) + NAME_LIFT + 0.006, z0 + cy / CH * this.tD);
+    mesh.position.set((cx / CWc - 0.5) * this.tW, 0.004 + this.table.relief * (hmax + 0.08) + NAME_LIFT + 0.006 + ph / 2 * Math.sin(tilt), z0 + cy / CH * this.tD);
     mesh.renderOrder = 4;
     return { mesh, baseY: mesh.position.y, dispose() { mesh.geometry.dispose(); mesh.material.dispose(); tex.dispose(); } };
   }
