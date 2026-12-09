@@ -129,7 +129,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Narrator } from './js/narrator.js';
 import { MapBoard } from './js/mapboard.js?v=10';
-import { PropStand } from './js/props.js?v=4';
+import { PropStand } from './js/props.js?v=5';
 import { BgMusic } from './js/music.js?v=2';
 import { HMD, isHeadset } from './js/hmd.js?v=5';
 import { joinClass } from './js/classroom.js?v=2';
@@ -192,9 +192,9 @@ const MODELS = {
   // Хичээл «Тан, Сүн улс» (lessons/tangsong.json): эхлээд Ли Юань, дараа нь самбарын нөгөө талаас Жао Куанжин ярина;
   // яригч солигдоход газрын зураг хуйлагдаж, Сүн улсын зураг задарна
   // Урд нь 3D ширээн газрын зураг (lesson.map.table), Жао Куанжины хажууд Сүн улсын нээлтүүд эргэдэг тавцан дээр (lesson.props, js/props.js)
-  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=12' },
+  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=13' },
   // Жао Куанжин (Сүн улсыг үндэслэгч): дүрийн хуудаснаас Hunyuan3D-2mv + зурагнаас текстур, гарын ястай; малгайн урт далавчийг Blender-т нэмсэн
-  zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=5', dist: 3.6, height: 1.85, look: 0.5 },
+  zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=6', dist: 3.6, height: 1.85, look: 0.5 },
 };
 let current = new URLSearchParams(location.search).get('m');
 if (!MODELS[current]) current = 'liyuananim';   // анхдагч: «Тан, Сүн улс» хичээл
@@ -217,12 +217,17 @@ const instances = new Set();
 function instantiate(gltf) {
   const obj = SkeletonUtils.clone(gltf.scene); // араг ястай (skinned) загварыг зөв хуулна
   const clip = (n) => gltf.animations.find((a) => a.name === n);
-  let mixer = null, wave = null, idle = null, talk = null, timer = 0, talking = false;
+  let mixer = null, wave = null, idle = null, talk = null, raise = null, timer = 0, talking = false;
   if (gltf.animations.length) {
     mixer = new THREE.AnimationMixer(obj);
     if (clip('Wave')) { wave = mixer.clipAction(clip('Wave')); wave.setLoop(THREE.LoopOnce, 1); }
     if (clip('Idle')) { idle = mixer.clipAction(clip('Idle')); idle.play(); }
     if (clip('Talk')) { talk = mixer.clipAction(clip('Talk')); }
+    // Raise (Жао Куанжин): баруун гараа мөрний өндөр хүртэл өргөөд буулгах — Idle/Talk-ийн дээр нэмэгдэж (additive) нэг удаа тоглоно
+    if (clip('Raise')) {
+      gltf.raiseAdd ||= THREE.AnimationUtils.makeClipAdditive(clip('Raise').clone());
+      raise = mixer.clipAction(gltf.raiseAdd); raise.setLoop(THREE.LoopOnce, 1);
+    }
     mixers.add(mixer);
   }
   const mouth = obj.getObjectByName('Mouth');
@@ -236,6 +241,8 @@ function instantiate(gltf) {
       clearTimeout(timer);
       timer = setTimeout(() => wave.reset().play(), delay);
     },
+    hasGesture: !!raise,
+    gesture() { if (raise && !wave?.isRunning()) raise.reset().play(); },
     setTalking(on) {
       if (!talk || on === talking) return;
       talking = on;
@@ -277,12 +284,22 @@ function renderLesson(st) {
   // Зөвхөн одоо ярьж буй дүр гараараа дохино; яригч солигдоход шинэ яригч мэндэлнэ
   instances.forEach((i) => i.setTalking(st.playing && (!i.speaker || i.speaker === st.speaker)));
   if (st.speaker && st.speaker !== lastSpeaker) {
-    if (lastSpeaker && st.playing) instances.forEach((i) => { if (i.speaker === st.speaker) i.play(400); });
+    if (lastSpeaker && st.playing) { instances.forEach((i) => { if (i.speaker === st.speaker) i.play(400); }); lastGesture = performance.now(); }
     lastSpeaker = st.speaker;
+  }
+  // Гар өргөх дохио (Raise-тэй дүр): шинэ өгүүлбэр эхлэхэд, өмнөхөөс 9 сек-ээс илүү өнгөрсөн бол (мэндлэхтэй давхцахгүй)
+  const sKey = `${st.index}:${st.activeSentence}`;
+  if (st.playing && st.speaking && sKey !== lastSentence) {
+    lastSentence = sKey;
+    if (performance.now() - lastGesture > 9000) {
+      let did = false;
+      instances.forEach((i) => { if (i.hasGesture && i.speaker === st.speaker) { i.gesture(); did = true; } });
+      if (did) lastGesture = performance.now();
+    }
   }
   if (hmd?.active) hmd.setCaption(st, ROOM ? CLASS_LABEL[classStatus] : '');
 }
-let lastSpeaker = null;
+let lastSpeaker = null, lastSentence = '', lastGesture = 0;
 
 // ---------------- Ангийн горим (?room=КОД): багшийн хуудас (teacher.html) бүх төхөөрөмжийг зэрэг удирдана ----------------
 const ROOM = (new URLSearchParams(location.search).get('room') || '').replace(/[^\w-]/g, '').slice(0, 24);

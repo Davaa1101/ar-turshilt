@@ -165,22 +165,29 @@ export class PropStand {
   }
   release() { if (this.drag) { this.drag.slot.hold = HOLD; this.drag = null; } }
 
-  // key: ярианд одоо дурдагдаж буй эд зүйл (null = аль нь ч биш)
+  // key: ярианд одоо дурдагдаж буй эд зүйл (null = аль нь ч биш); «a+b+c» = хэд хэдэн зэрэг (тавцангийн дарааллаар ээлжлэн үсэрнэ)
   update(dt, key) {
     if (!this.cfg) return;
-    key = this.placing || (key && this.cfg.items[key] ? key : null);   // байрлуулж буй эд зүйлийг тодруулна
+    const keys = this.placing ? [this.placing]   // байрлуулж буй эд зүйлийг тодруулна
+      : String(key || '').split('+').filter((k) => this.cfg.items[k]);
+    key = keys.join('+') || null;
     const now = performance.now() / 1000;
-    if (key !== this.key) { this.key = key; for (const s of this._slots()) if (s.item === key) s.bounce = now; }
+    if (key !== this.key) {
+      const prev = String(this.key || '').split('+');
+      this.key = key;
+      let d = 0;
+      for (const s of this._slots()) if (keys.includes(s.item) && !prev.includes(s.item)) s.bounce = now + 0.25 * d++;
+    }
     for (const s of this._slots()) {
       if (this.drag?.slot !== s) {
         if (s.hold > 0) { s.hold -= dt; s.angle += s.vel * dt; s.vel *= Math.exp(-dt * 1.8); }
         else s.angle += AUTO_SPIN * dt;
       }
       s.turn.rotation.y = s.angle;
-      const want = s.item === key ? 1 : 0;
+      const want = keys.includes(s.item) ? 1 : 0;
       s.hl += (want - s.hl) * (1 - Math.exp(-dt / 0.25));
       const b = now - s.bounce;   // дурдагдмагц үсрэх (0.9 сек)
-      s.bob.position.y = b < 0.9 ? Math.sin(b / 0.9 * Math.PI) * 0.07 : 0;
+      s.bob.position.y = b >= 0 && b < 0.9 ? Math.sin(b / 0.9 * Math.PI) * 0.07 : 0;
       s.bob.scale.setScalar(1 + 0.08 * s.hl);
       const w = now - (s.wob ?? -9);   // цохисны дараах доргио (1.5 сек)
       s.bob.rotation.z = w < 1.5 ? 0.06 * Math.exp(-w * 3.5) * Math.sin(w * 30) : 0;
