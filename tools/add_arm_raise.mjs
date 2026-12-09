@@ -64,6 +64,10 @@ const dFore = qmul(qmul(qinv(dUp), dForeW), dUp);       // амрах хүрээ
 const dHand = [0, 0, 0, 1];
 const SWEEP = qaxis([0, 1, 0], -8);                    // заасан үедээ бага зэрэг гадагш (баруун тийш) шилжих
 
+// Өргөхөд ханцуйтай гар нарийсаж харагддаг тул дээд гарын ясыг (шуу нь өвлөнө) хөндлөн чиглэлд (ясны X, Z) THICK дахин бүдүүсгэнэ.
+// Сарвуу (Hand.R) өвлөхгүйн тулд эсрэгээр жижигрүүлнэ.
+const THICK = Number(process.env.RAISE_THICK || 1.3);
+const scales = { [UA]: [], [HA]: [] };
 const ease = (x) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
 const FPS = 30, DUR = 3.2;
 const times = [], tracks = { [UA]: [], [FA]: [], [HA]: [] };
@@ -78,6 +82,8 @@ for (let f = 0; f <= Math.round(DUR * FPS); f++) {
     tracks[i].push(...norm(qmul(qmul(qmul(qinv(P), D), P), loc(i))));
   };
   set(UA, dU); set(FA, qslerp(ID, dFore, w)); set(HA, qslerp(ID, dHand, w));
+  const k = 1 + (THICK - 1) * w;
+  scales[UA].push(k, 1, k); scales[HA].push(1 / k, 1, 1 / k);
 }
 const lU = Math.hypot(...pF.map((x, k) => x - pU[k])), lF = Math.hypot(...pH.map((x, k) => x - pF[k]));
 const e1 = qrot(dUp, d0).map((v, k) => pU[k] + v * lU), h1 = qrot(dForeW, fAfter).map((v, k) => e1[k] + v * lF);
@@ -92,7 +98,7 @@ const addAccessor = (arr, type, minmax) => {
   const b = Buffer.from(new Float32Array(arr).buffer);
   J.bufferViews.push({ buffer: 0, byteOffset: off, byteLength: b.length });
   pieces.push(b); off += b.length;
-  const comp = type === 'SCALAR' ? 1 : 4;
+  const comp = { SCALAR: 1, VEC3: 3, VEC4: 4 }[type];
   const acc = { bufferView: J.bufferViews.length - 1, componentType: 5126, count: arr.length / comp, type };
   if (minmax) Object.assign(acc, { min: [Math.min(...arr)], max: [Math.max(...arr)] });
   J.accessors.push(acc); return J.accessors.length - 1;
@@ -102,6 +108,10 @@ const anim = { name: 'Raise', samplers: [], channels: [] };
 for (const i of [UA, FA, HA]) {
   anim.samplers.push({ input: tAcc, output: addAccessor(tracks[i], 'VEC4'), interpolation: 'LINEAR' });
   anim.channels.push({ sampler: anim.samplers.length - 1, target: { node: i, path: 'rotation' } });
+}
+for (const i of [UA, HA]) {
+  anim.samplers.push({ input: tAcc, output: addAccessor(scales[i], 'VEC3'), interpolation: 'LINEAR' });
+  anim.channels.push({ sampler: anim.samplers.length - 1, target: { node: i, path: 'scale' } });
 }
 J.animations.push(anim);
 bin = Buffer.concat([bin, ...pieces]);
