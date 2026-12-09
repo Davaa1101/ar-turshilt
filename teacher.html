@@ -148,9 +148,13 @@ $('soundAll').onchange = () => host?.broadcast();
 $('recal').onclick = () => host?.send({ type: 'recalibrate' });
 $('newCode').onclick = () => { lsSet('ar-turshilt-room', String(1000 + Math.floor(Math.random() * 9000))); location.href = location.pathname; };
 
+// Төхөөрөмжүүдэд өгөх хаяг: багшийн хуудас локал серверээс (localhost, 192.168…, http) нээгдсэн бол утас, шил нээж
+// чадахгүй (камер, AR нь HTTPS шаарддаг) тул нийтийн GitHub Pages хаягийг өгнө
+const PUBLIC_URL = 'https://davaa1101.github.io/ar-turshilt/';
+const isLocal = location.protocol !== 'https:' || /^(localhost|127\.|\[?::1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
 function showRoom() {
   $('code').textContent = room;
-  const url = new URL(`./?m=${MODEL}&room=${room}`, location.href).href;
+  const url = new URL(`./?m=${MODEL}&room=${room}`, isLocal ? PUBLIC_URL : location.href).href;
   $('url').textContent = url;
   if (window.qrcode) { const qr = qrcode(0, 'M'); qr.addData(url); qr.make(); $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
 }

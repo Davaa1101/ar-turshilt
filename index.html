@@ -141,6 +141,12 @@ const isMobile = /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.platform ===
 const isInApp = /FBAN|FBAV|FB_IAB|Instagram|Line\/|KAKAOTALK|Messenger|TikTok/i.test(ua);
 
 function setHint(t) { hint.textContent = t; hint.style.display = t ? '' : 'none'; }
+// Утас, шилэнд өгөх хаяг: хуудас локал серверээс (localhost, 127.*, 192.168.*, 10.*, http) нээгдсэн бол нийтийн HTTPS хаяг
+const PUBLIC_URL = 'https://davaa1101.github.io/ar-turshilt/';
+function publicUrl(rel) {
+  const local = location.protocol !== 'https:' || /^(localhost|127\.|\[?::1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
+  return new URL(rel, local ? PUBLIC_URL : location.href).href;
+}
 function showPanel(html) { $('panelCard').innerHTML = html; $('panel').classList.add('show'); }
 function hidePanel() { $('panel').classList.remove('show'); }
 
@@ -643,12 +649,16 @@ if (isMobile) {
   document.body.classList.add('nocam');
   centerBtn.hidden = false;
   setHint('Компьютер дээр 3D горимоор харагдаж байна');
+  // QR: компьютер дээрх локал серверийн (localhost, 192.168…) хаягийг утас нээж чадахгүй, мөн камер/AR зөвхөн HTTPS-д
+  // ажилладаг тул ийм үед нийтийн (GitHub Pages) хаягийг ижил параметртэй нь өгнө
+  const shareUrl = publicUrl('./' + location.search);
   const qr = window.qrcode ? qrcode(0, 'M') : null;
   let qrSvg = '';
-  if (qr) { qr.addData(location.href.split('#')[0]); qr.make(); qrSvg = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
+  if (qr) { qr.addData(shareUrl); qr.make(); qrSvg = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
   showPanel(`<h2>Утсаараа нээнэ үү</h2>
-    <p>AR нь камертай утас, таблет дээр ажиллана. QR кодыг утасныхаа камераар уншуулна уу.</p>
+    <p>AR нь камертай утас, таблет дээр ажиллана. QR кодыг утасныхаа камераар уншуулна уу (утсанд интернет хэрэгтэй).</p>
     ${qrSvg ? `<div class="qr">${qrSvg}</div>` : ''}
+    <p style="font-size:.8rem;opacity:.75;word-break:break-all">${esc(shareUrl)}</p>
     <div class="row"><button class="btn ghost" id="pc3d">Компьютер дээр 3D-ээр үзэх</button></div>`);
   $('pc3d').onclick = hidePanel;
 }
