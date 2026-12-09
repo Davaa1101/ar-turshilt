@@ -130,6 +130,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Narrator } from './js/narrator.js';
 import { MapBoard } from './js/mapboard.js?v=10';
 import { PropStand } from './js/props.js?v=5';
+import { EvidenceBoard } from './js/evidence.js?v=1';
 import { BgMusic } from './js/music.js?v=2';
 import { HMD, isHeadset } from './js/hmd.js?v=5';
 import { joinClass } from './js/classroom.js?v=2';
@@ -192,7 +193,7 @@ const MODELS = {
   // Хичээл «Тан, Сүн улс» (lessons/tangsong.json): эхлээд Ли Юань, дараа нь самбарын нөгөө талаас Жао Куанжин ярина;
   // яригч солигдоход газрын зураг хуйлагдаж, Сүн улсын зураг задарна
   // Урд нь 3D ширээн газрын зураг (lesson.map.table), Жао Куанжины хажууд Сүн улсын нээлтүүд эргэдэг тавцан дээр (lesson.props, js/props.js)
-  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=13' },
+  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=14' },
   // Жао Куанжин (Сүн улсыг үндэслэгч): дүрийн хуудаснаас Hunyuan3D-2mv + зурагнаас текстур, гарын ястай; малгайн урт далавчийг Blender-т нэмсэн
   zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=7', dist: 3.6, height: 1.85, look: 0.5 },
 };
@@ -394,6 +395,22 @@ function saveLayout(l) { try { localStorage.setItem(layoutKey(), JSON.stringify(
 function loadLayout() { try { return JSON.parse(localStorage.getItem(layoutKey()) || 'null'); } catch { return null; } }
 let propRig = null;
 const xrProps = [];
+// Түүхэн баримтын самбар (lesson.evidence): дүрүүдийн ард хуйлмал, ярианд дурдагдаж буй зүйлийн бодит олдвор (js/evidence.js)
+const evidence = new EvidenceBoard();
+let evRig = null;
+const xrEvid = [];
+// Одоогийн өгүүлбэр хүртэлх хамгийн сүүлд заасан баримт (segment.evidence: "key" эсвэл өгүүлбэр бүрт ["key", "", ...])
+function evidenceAt() {
+  const L = narrator.lesson, cue = narrator.cue();
+  if (!L?.evidence || !cue?.started) return null;
+  for (let i = cue.seg; i >= 0; i--) {
+    const e = L.segments[i]?.evidence;
+    if (!e) continue;
+    if (!Array.isArray(e)) return e;
+    for (let k = i === cue.seg ? Math.min(cue.sentence, e.length - 1) : e.length - 1; k >= 0; k--) if (e[k]) return e[k];
+  }
+  return null;
+}
 function propAt() {
   const L = narrator.lesson, cue = narrator.cue();
   if (!L?.props || !cue?.started) return null;
@@ -405,6 +422,7 @@ async function syncBoard() {
   if (camRig && board.cfg !== cfg) {
     board.removeRig(camRig); camRig = null;
     if (propRig) { props.removeRig(propRig); propRig = null; }
+    if (evRig) { evidence.removeRig(evRig); evRig = null; }
     layoutStage(); syncCast();
   }
   if (!cfg) { if (!gyroActive) staticView(); return; }
@@ -413,6 +431,7 @@ async function syncBoard() {
   camRig = board.createRig();
   stageG.add(camRig);
   if (narrator.lesson.props) { props.load(narrator.lesson.props); props.setLayout(loadLayout()); propRig = props.createRig(); stageG.add(propRig); }
+  if (narrator.lesson.evidence) { evidence.load(narrator.lesson.evidence); evRig = evidence.createRig(); stageG.add(evRig); }
   layoutStage();
   syncCast();
   for (const m of Object.values(narrator.lesson.maps || {})) board.preload(m);   // дараагийн яригчийн зургийг урьдчилан
@@ -729,6 +748,7 @@ async function buildStage(center) {
       try { const ci = instantiate(await loadModel(c.model)); placeCast(ci, c); group.add(ci.obj); xrInstances.push(ci); } catch { /* */ }
     }
     if (narrator.lesson?.props && props.cfg) { const pr = props.createRig(); group.add(pr); xrProps.push(pr); }
+    if (narrator.lesson?.evidence && evidence.cfg) { const er = evidence.createRig(); group.add(er); xrEvid.push(er); }
   }
   return { group, inst };
 }
@@ -738,6 +758,8 @@ function clearXR() {
   xrRigs.forEach((r) => board.removeRig(r));
   xrRigs.length = 0;
   xrProps.forEach((r) => props.removeRig(r));
+  xrEvid.forEach((r) => evidence.removeRig(r));
+  xrEvid.length = 0;
   xrProps.length = 0;
   placed.clear();
 }
@@ -861,6 +883,7 @@ renderer.setAnimationLoop((t, frame) => {
   instances.forEach((i) => i.updateMouth(!i.speaker || i.speaker === spk ? lvl : 0, dt));
   if (board.rigs.size) board.update(dt, boardShot(), narrator.playing);
   if (props.rigs.size) props.update(dt, propAt());
+  if (evidence.rigs.size) evidence.update(dt, evidenceAt());
   music.update(narrator.lesson?.music, narrator.playing && !narrator.muted && !narrator.quiet, narrator.speaking,
     narrator.lesson?.segments?.[narrator.cue()?.seg]?.mood);   // соёл = зөөлөн, дайн = бөмбөртэй
   if (hmd.active) hmd.update(frame);
