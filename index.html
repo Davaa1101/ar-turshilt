@@ -692,7 +692,7 @@ const reticle = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.15, 40).rotateX(-M
 reticle.matrixAutoUpdate = false;
 reticle.visible = false;
 scene.add(reticle);
-let hitSource = null;
+let hitSource = null, placing = false;
 const xrInstances = [];
 
 // AR-д тавих "тайз": дүр (+ хичээлд газрын зураг байвал баруун ард нь самбар). center: true бол бүхний гол = эх цэг
@@ -771,7 +771,13 @@ async function startXR() {
     if (!reticle.visible) return;
     const p = new THREE.Vector3().setFromMatrixPosition(reticle.matrix);
     const cp = new THREE.Vector3().setFromMatrixPosition(renderer.xr.getCamera().matrixWorld);
-    const { group, inst } = await buildStage(true);   // дарсан цэг = дүр + самбарын гол
+    if (placed.children.length) {   // аль хэдийн тавьсан бол хуулбар нэмэхгүй — дарсан газар руу зөөнө
+      const st = placed.children[0];
+      st.position.copy(p); st.rotation.y = Math.atan2(cp.x - p.x, cp.z - p.z);
+      return;
+    }
+    if (placing) return; placing = true;   // ачаалж байх зуур дахин дарвал давхар үүсэхгүй
+    const { group, inst } = await buildStage(true).finally(() => { placing = false; });   // дарсан цэг = дүр + самбарын гол
     const stage = new THREE.Group();
     stage.position.copy(p);
     stage.rotation.y = Math.atan2(cp.x - p.x, cp.z - p.z); // нүүр нь хэрэглэгч рүү
@@ -821,7 +827,8 @@ renderer.setAnimationLoop((t, frame) => {
     if (hits.length) {
       reticle.visible = true;
       reticle.matrix.fromArray(hits[0].getPose(renderer.xr.getReferenceSpace()).transform.matrix);
-      $('xrHint').textContent = `Дэлгэц дээр дарж ${MODELS[current].name}-г байрлуулна уу`;
+      $('xrHint').textContent = placed.children.length ? 'Өөр газар зөөх бол цагираг тэнд байхад дэлгэц дээр дарна уу'
+        : `Дэлгэц дээр дарж ${MODELS[current].name}-г байрлуулна уу`;
     } else {
       reticle.visible = false;
       $('xrHint').textContent = 'Шалыг хайж байна… утсаа аажуухан хөдөлгөнө үү';
