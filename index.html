@@ -177,7 +177,8 @@ shadowPlane.receiveShadow = true;
 holder.add(shadowPlane);
 
 // ---------------- Моделууд ----------------
-// Тан, Сүн улсын хичээлд хамааралгүй загваруудыг (Чингис хаан, Эрдэмтэн, Гэр) жагсаалтаас хассан — файлууд нь models/-д хэвээр.
+// Тан, Сүн улсын хичээлд хамааралгүй загварууд (Чингис хаан, Эрдэмтэн, Гэр) болон хуучин Ли Юань (суусан, «Ли Юань 3D»)-г
+// жагсаалтаас хассан — файлууд нь models/-д хэвээр (marker.html зураг таних хуудас тусдаа ажилласаар).
 const MODELS = {
   // look: камер дүрийн өндрийн хэдэн хувь руу харах (бага бол дүр дэлгэцийн дээд хэсэгт гарч, доор хадмалд зай үлдэнэ)
   // Хөдөлгөөнт Ли Юань: дүрийн хуудасны 4 харагдацаас Hunyuan3D-2mv (хэлбэр) + зурагнаас текстур, гарын ястай — мэндлэх (Wave), ярихдаа гараар дохих.
@@ -186,10 +187,6 @@ const MODELS = {
   // яригч солигдоход газрын зураг хуйлагдаж, Сүн улсын зураг задарна
   // Урд нь 3D ширээн газрын зураг (lesson.map.table), Жао Куанжины хажууд Сүн улсын нээлтүүд эргэдэг тавцан дээр (lesson.props, js/props.js)
   liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=11' },
-  // Ли Юань хаан ширээн дээрээ суусан (marker: зураг таних AR -> marker.html)
-  liyuan:   { name: 'Ли Юань',     url: 'models/liyuan.glb',   dist: 3.6, height: 1.72, look: 0.38, lesson: 'lessons/lesson1.json', marker: 'marker.html' },
-  // Ли Юань 3D: зургийн хуудаснаас TRELLIS.2 + Blender (tools/blender/process_trellis.py)
-  liyuan3d: { name: 'Ли Юань 3D',  url: 'models/liyuan-real.glb?v=turnaround', dist: 3.4, height: 1.85, look: 0.5, lesson: 'lessons/lesson1.json' },
   // Жао Куанжин (Сүн улсыг үндэслэгч): дүрийн хуудаснаас Hunyuan3D-2mv + зурагнаас текстур, гарын ястай; малгайн урт далавчийг Blender-т нэмсэн
   zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=5', dist: 3.6, height: 1.85, look: 0.5 },
 };
