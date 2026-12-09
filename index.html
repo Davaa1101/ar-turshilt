@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
-<title>AR туршилт: Чингис хаан</title>
-<meta name="description" content="Утасныхаа камераар Чингис хаан, Монгол гэрийг шууд харах AR туршилт">
+<title>AR хичээл: Тан, Сүн улс</title>
+<meta name="description" content="Тан, Сүн улсын түүхийн AR/VR хичээл: Ли Юань, Жао Куанжин ярьж, 3D газрын зураг, Сүн улсын нээлтүүд">
 <script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
@@ -116,7 +116,7 @@
 </div>
 
 <!-- iPhone (Quick Look), Android (Scene Viewer)-д жинхэнэ AR нээхэд ашиглана -->
-<model-viewer id="mv" src="models/chinggis.glb" ar ar-modes="quick-look scene-viewer" ar-placement="floor" ar-scale="auto" autoplay loading="eager"></model-viewer>
+<model-viewer id="mv" src="models/liyuan-anim.glb?v=hy8" ar ar-modes="quick-look scene-viewer" ar-placement="floor" ar-scale="auto" autoplay loading="eager"></model-viewer>
 
 <script type="importmap">
 { "imports": {
@@ -177,27 +177,24 @@ shadowPlane.receiveShadow = true;
 holder.add(shadowPlane);
 
 // ---------------- Моделууд ----------------
+// Тан, Сүн улсын хичээлд хамааралгүй загваруудыг (Чингис хаан, Эрдэмтэн, Гэр) жагсаалтаас хассан — файлууд нь models/-д хэвээр.
 const MODELS = {
-  chinggis: { name: 'Чингис хаан', url: 'models/chinggis.glb', dist: 3.2, height: 1.95 },
   // look: камер дүрийн өндрийн хэдэн хувь руу харах (бага бол дүр дэлгэцийн дээд хэсэгт гарч, доор хадмалд зай үлдэнэ)
-  // Ли Юань хаан ширээн дээрээ суусан (marker: зураг таних AR -> marker.html)
-  liyuan:   { name: 'Ли Юань',     url: 'models/liyuan.glb',   dist: 3.6, height: 1.72, look: 0.38, lesson: 'lessons/lesson1.json', marker: 'marker.html' },
-  // Ли Юань 3D: зургийн хуудаснаас TRELLIS.2 + Blender (tools/blender/process_trellis.py)
-  liyuan3d: { name: 'Ли Юань 3D',  url: 'models/liyuan-real.glb?v=turnaround', dist: 3.4, height: 1.85, look: 0.5, lesson: 'lessons/lesson1.json' },
   // Хөдөлгөөнт Ли Юань: дүрийн хуудасны 4 харагдацаас Hunyuan3D-2mv (хэлбэр) + зурагнаас текстур, гарын ястай — мэндлэх (Wave), ярихдаа гараар дохих.
   // Хичээл «Тан улс» (lessons/tang.json): ард нь газрын зургийн хуйлмал самбар гарч, өгүүлбэр бүрт томруулж, сум/зам зурна (js/mapboard.js)
   // Хичээл «Тан, Сүн улс» (lessons/tangsong.json): эхлээд Ли Юань, дараа нь самбарын нөгөө талаас Жао Куанжин ярина;
   // яригч солигдоход газрын зураг хуйлагдаж, Сүн улсын зураг задарна
   // Урд нь 3D ширээн газрын зураг (lesson.map.table), Жао Куанжины хажууд Сүн улсын нээлтүүд эргэдэг тавцан дээр (lesson.props, js/props.js)
   liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=11' },
+  // Ли Юань хаан ширээн дээрээ суусан (marker: зураг таних AR -> marker.html)
+  liyuan:   { name: 'Ли Юань',     url: 'models/liyuan.glb',   dist: 3.6, height: 1.72, look: 0.38, lesson: 'lessons/lesson1.json', marker: 'marker.html' },
+  // Ли Юань 3D: зургийн хуудаснаас TRELLIS.2 + Blender (tools/blender/process_trellis.py)
+  liyuan3d: { name: 'Ли Юань 3D',  url: 'models/liyuan-real.glb?v=turnaround', dist: 3.4, height: 1.85, look: 0.5, lesson: 'lessons/lesson1.json' },
   // Жао Куанжин (Сүн улсыг үндэслэгч): дүрийн хуудаснаас Hunyuan3D-2mv + зурагнаас текстур, гарын ястай; малгайн урт далавчийг Blender-т нэмсэн
   zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=5', dist: 3.6, height: 1.85, look: 0.5 },
-  // Эрдэмтэн: хуучин гэрэл зураг + видеоны дуугаар (tools/make-scholar.mjs)
-  scholar:  { name: 'Эрдэмтэн',    url: 'models/scholar.glb',  dist: 2.8, height: 1.35, look: 0.45, lesson: 'lessons/scholar.json' },
-  ger:      { name: 'Гэр',         url: 'models/ger.glb',      dist: 2.4, height: 0.75 },
 };
 let current = new URLSearchParams(location.search).get('m');
-if (!MODELS[current]) current = 'chinggis';
+if (!MODELS[current]) current = 'liyuananim';   // анхдагч: «Тан, Сүн улс» хичээл
 
 const loader = new GLTFLoader();
 const cache = {};
@@ -209,7 +206,7 @@ function loadModel(id) {
 }
 
 // Нэг хувь (instance): өөрийн AnimationMixer-тэй.
-//   Wave — нэг удаа (Чингис хаан даллах), Idle — байнга (амьсгал), Talk — ярьж байх үед давтана.
+//   Wave — нэг удаа (мэндлэх), Idle — байнга (амьсгал), Talk — ярьж байх үед давтана.
 //   Mouth node байвал ярих үед амыг нээж хаана (narrator.level-ээр).
 const clock = new THREE.Clock();
 const mixers = new Set();
@@ -533,12 +530,8 @@ function readyHint() {
     return gyroOn ? '«▶ Ярих» дарвал Ли Юань түүхээ ярьж эхэлнэ. Утсаа эргүүлэхэд байрандаа үлдэнэ.'
                   : '«▶ Ярих» дарвал Ли Юань түүхээ ярьж эхэлнэ. Дэлгэц дээр нэг дарвал байрандаа тогтоно.';
   }
-  if (current === 'chinggis') {
-    return gyroOn ? 'Утсаа эргүүлэхэд байрандаа үлдэнэ. Чингис хаан дээр дарвал дахин даллана.'
-                  : 'Дэлгэц дээр нэг дарвал байрандаа тогтож, Чингис хаан дахин даллана.';
-  }
-  return gyroOn ? 'Утсаа эргүүлэхэд гэр байрандаа үлдэнэ. Хуруугаар эргүүлж, хоёр хуруугаар томруулна.'
-                : 'Дэлгэц дээр нэг дарвал гэр байрандаа тогтоно. Хуруугаар эргүүлж, хоёр хуруугаар томруулна.';
+  return gyroOn ? 'Утсаа эргүүлэхэд дүр байрандаа үлдэнэ. Хуруугаар эргүүлж, хоёр хуруугаар томруулна.'
+                : 'Дэлгэц дээр нэг дарвал дүр байрандаа тогтоно. Хуруугаар эргүүлж, хоёр хуруугаар томруулна.';
 }
 if (isMobile && !isIOS) enableGyro();
 
@@ -821,7 +814,7 @@ renderer.setAnimationLoop((t, frame) => {
     if (hits.length) {
       reticle.visible = true;
       reticle.matrix.fromArray(hits[0].getPose(renderer.xr.getReferenceSpace()).transform.matrix);
-      $('xrHint').textContent = current === 'ger' ? 'Дэлгэц дээр дарж гэр тавина уу' : `Дэлгэц дээр дарж ${MODELS[current].name}-г байрлуулна уу`;
+      $('xrHint').textContent = `Дэлгэц дээр дарж ${MODELS[current].name}-г байрлуулна уу`;
     } else {
       reticle.visible = false;
       $('xrHint').textContent = 'Шалыг хайж байна… утсаа аажуухан хөдөлгөнө үү';
