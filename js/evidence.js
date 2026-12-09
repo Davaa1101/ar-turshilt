@@ -141,20 +141,12 @@ export class EvidenceBoard {
       x.fillStyle = '#d8c7a2'; x.fillRect(ix, iy, iw, ih);
     }
     // текст
-    const tx = pad + pw + 64, tw = Wc - tx - pad;
-    let y = pad + 6;
+    const tx = pad + pw + 64, tw = Wc - tx - pad, yMax = Hc - pad - creditH;
     x.textBaseline = 'top'; x.textAlign = 'left';
-    x.fillStyle = '#8a2a18'; x.font = `bold 46px ${FONT}`; x.fillText('ТҮҮХЭН БАРИМТ', tx, y); y += 76;
-    x.fillStyle = '#24160a';
-    y = this._wrap(it.title || '', tx, y, tw, `bold 96px ${FONT}`, 108, 3);
-    y += 16;
-    if (it.date || it.place) {
-      x.fillStyle = '#7a4a1c';
-      y = this._wrap([it.date, it.place].filter(Boolean).join(' · '), tx, y, tw, `600 54px ${FONT}`, 66, 3);
-      y += 26;
-    }
-    x.fillStyle = '#2e2216';
-    this._wrap(it.text || '', tx, y, tw, `58px ${FONT}`, 76, Math.floor((Hc - pad - creditH - y) / 76));
+    // багтахгүй бол үсгийг 6 %-иар багасгаж дахин оролдоно (эхлээд зурахгүйгээр хэмжинэ)
+    let s = 1;
+    for (; s > 0.7; s -= 0.06) if (this._text(it, tx, tw, pad, yMax, s, false)) break;
+    this._text(it, tx, tw, pad, yMax, s, true);
     // эх сурвалж
     x.fillStyle = '#6d5a43'; x.font = `32px ${FONT}`; x.textBaseline = 'bottom';
     let cr = 'Зураг: ' + (it.credit || 'Wikimedia Commons');
@@ -162,17 +154,35 @@ export class EvidenceBoard {
     x.fillText(cr, pad, Hc - 52);
     this.tex.needsUpdate = true;
   }
-  _wrap(text, tx, y, tw, font, lh, maxLines) {
+  // Баруун талын бичвэр (s = үсгийн хэмжээний харьцаа). draw = false бол зөвхөн хэмжиж, багтсан эсэхийг буцаана.
+  _text(it, tx, tw, y, yMax, s, draw) {
+    const x = this.ctx, px = (v) => Math.round(v * s);
+    this.truncated = false;
+    if (draw) { x.fillStyle = '#8a2a18'; x.font = `bold ${px(46)}px ${FONT}`; x.fillText('ТҮҮХЭН БАРИМТ', tx, y + 6); }
+    y += 6 + px(76);
+    if (draw) x.fillStyle = '#24160a';
+    y = this._wrap(it.title || '', tx, y, tw, `bold ${px(96)}px ${FONT}`, px(108), 3, draw) + px(16);
+    if (it.date || it.place) {
+      if (draw) x.fillStyle = '#7a4a1c';
+      y = this._wrap([it.date, it.place].filter(Boolean).join(' · '), tx, y, tw, `600 ${px(54)}px ${FONT}`, px(66), 3, draw) + px(26);
+    }
+    if (draw) x.fillStyle = '#2e2216';
+    const lh = px(76);
+    y = this._wrap(it.text || '', tx, y, tw, `${px(58)}px ${FONT}`, lh, Math.max(1, Math.floor((yMax - y) / lh)), draw);
+    return !this.truncated && y <= yMax + 2;
+  }
+  _wrap(text, tx, y, tw, font, lh, maxLines, draw = true) {
     const x = this.ctx; x.font = font;
     const words = String(text).split(/\s+/); let line = '', n = 0;
     for (let i = 0; i < words.length; i++) {
       const test = line ? line + ' ' + words[i] : words[i];
       if (x.measureText(test).width > tw && line) {
-        if (++n >= maxLines) { x.fillText(line + '…', tx, y); return y + lh; }
-        x.fillText(line, tx, y); y += lh; line = words[i];
+        if (++n >= maxLines) { if (draw) x.fillText(line + '…', tx, y); this.truncated = true; return y + lh; }   // багтаагүй
+        if (draw) x.fillText(line, tx, y);
+        y += lh; line = words[i];
       } else line = test;
     }
-    if (line) { x.fillText(line, tx, y); y += lh; }
+    if (line) { if (draw) x.fillText(line, tx, y); y += lh; }
     return y;
   }
 }
