@@ -89,14 +89,16 @@ TR = {'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'y
       'л': 'l', 'м': 'm', 'н': 'n', 'о': 'o', 'ө': 'o', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'у': 'u', 'ү': 'u', 'ф': 'f',
       'х': 'kh', 'ц': 'ts', 'ч': 'ch', 'ш': 'sh', 'щ': 'shch', 'ъ': '', 'ы': 'y', 'ь': '', 'э': 'e', 'ю': 'yu', 'я': 'ya'}
 ROMAN = re.compile(r'^[IVXLC]+$')
-def mms_words(sent):
+def mms_tokens(sent):
+    """[(эх үг, латин)] — тоо, ром тоо = «*»"""
     out = []
     for w in re.split(r'[\s\-–—:;,.!?…«»"()]+', sent):
         if not w: continue
-        if re.search(r'\d', w) or ROMAN.match(w): out.append('*'); continue
+        if re.search(r'\d', w) or ROMAN.match(w): out.append((w, '*')); continue
         r = ''.join(TR.get(ch, '') for ch in w.lower())
-        if r: out.append(r)
+        if r: out.append((w, r))
     return out
+def mms_words(sent): return [r for _, r in mms_tokens(sent)]
 _MMS = None
 def mms_align(x, sents):
     """өгүүлбэр бүрийн [эхлэх, дуусах, оноо] ба үг бүрийн цаг (сек)"""
@@ -118,12 +120,13 @@ def mms_align(x, sents):
     for sp in spans:
         L_ = sum(t.end - t.start for t in sp)
         wt.append((sp[0].start * r, sp[-1].end * r, sum(t.score * (t.end - t.start) for t in sp) / max(L_, 1)))
-    out, k = [], 0
-    for ws in W:
+    out, words, k = [], [], 0
+    for s_, ws in zip(sents, W):
         seg = wt[k:k + len(ws)]; k += len(ws)
         # «*» чимээгүйг шингээж болох ч хил нь дараа нь ярианы завсарт наалддаг (snap) тул засагдана
         out.append([seg[0][0], seg[-1][1], float(np.mean([w[2] for w in seg])), ws[0] == '*', ws[-1] == '*'])
-    return out
+        words.append([(o, round(a, 3), round(b, 3), round(float(sc_), 3)) for (o, _), (a, b, sc_) in zip(mms_tokens(s_), seg)])
+    return out, words   # words: өгүүлбэр бүрт [(үг, эхлэх, дуусах, оноо)] — уншаагүй үг оноо багатай, маш богино гарна
 
 def snap(sc, pauses, t_on, t_off):
     """MMS-ийн өгүүлбэрийн хилийг ойрын ярианы завсарт наана (завсар байхгүй бол MMS-ийн цагийг авна)"""
@@ -208,7 +211,7 @@ for f in cfg['files']:
     dp = [[round(t_on if i == 0 else bounds[i-1][1], 3), round(t_off if i == n - 1 else bounds[i][0], 3)] for i in range(n)]
     cues, sc = dp, None
     if cfg.get('mms', True):   # үгийн түвшний тааруулгыг үндсэн болгоно, DP-тэй харьцуулж хэвлэнэ
-        sc = mms_align(x, sents)
+        sc, words = mms_align(x, sents)
         cues = [[round(a, 3), round(b, 3)] for a, b in snap(sc, pauses, t_on, t_off)]
     print(f"\n{f['file']} -> segs {f['segs']}  speech {t_on:.2f}-{t_off:.2f}  floor {floor:.1f}dB peak {peak:.1f}dB  R {R:.2f}")
     for i in range(n):
@@ -217,7 +220,7 @@ for f in cfg['files']:
         print(f"   s{i+1} [seg {f['segs'][owner[i]]}] {cues[i][0]:6.2f}-{cues[i][1]:6.2f}  dp {dp[i][0]:6.2f}-{dp[i][1]:6.2f} {m_}"
               f"{'  <-- DIFF' if diff else ''}  {sents[i][:34]}")
     print('   pauses:', ' '.join(f'{p[0]:.1f}({p[1]-p[0]:.2f})' for p in pauses))
-    res.append(dict(file=f['file'], on=cues[0][0], off=cues[-1][1], cues=cues, owner=owner, segs=f['segs']))
+    res.append(dict(file=f['file'], on=cues[0][0], off=cues[-1][1], cues=cues, owner=owner, segs=f['segs'], words=words if sc else None))
 res = json.loads(json.dumps(res, default=float))
 json.dump(dict(rec_dir=cfg['rec_dir'], files=res), open(out_path, 'w', encoding='utf8'), ensure_ascii=False, indent=1)
 print('ok', out_path)

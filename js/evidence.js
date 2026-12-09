@@ -1,12 +1,13 @@
 // Түүхэн баримтын самбар (lesson.evidence): дүрүүдийн ард, хуучин босоо газрын зургийн самбартай ижил хуйлмал.
 // Ярианд дурдагдаж буй зүйлийн бодит олдвор, баримтын (музейн эд өлгийн зүйл, хадгалагдан үлдсэн барилга, бичээс, зураг)
 // гэрэл зураг, нэр, он, хаана байгаа, товч тайлбар, зургийн эх сурвалжийг харуулна.
-// Солигдоход дээшээ хуйлагдаж (0.9 сек), шинэ баримттайгаар дахин задарна (1.6 сек).
+// Солигдоход дээшээ хуйлагдаж (0.6 сек), шинэ баримттайгаар дахин задарна (1.1 сек). Карт бүр дор хаяж 7 сек бүтэн харагдана.
 //   lesson.evidence = { board: { x, z, width, height, top }, items: { key: { img, title, date, place, text, credit } } }
 //   segment.evidence = "key" эсвэл өгүүлбэр бүрт ["key", "", ...] ("" = өмнөхийг үлдээнэ)
 import * as THREE from 'three';
 
 const CW = 2048;
+const ROLL_UP = 0.6, UNROLL = 1.1, MIN_OPEN = 7;   // сек
 const FONT = '"Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", sans-serif';
 const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const loadImage = (src) => new Promise((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = rej; i.src = src; });
@@ -95,15 +96,20 @@ export class EvidenceBoard {
   }
 
   // key: одоо харуулах баримт (null = өмнөхийг үлдээнэ)
-  update(dt, key) {
+  // t: бичлэгийн цаг (сек) — гэнэт үсэрвэл (⏭, багшийн хуудаснаас тааруулах) хүлээлгүйгээр шууд солино
+  update(dt, key, t) {
     if (!this.cfg || !this.rigs.size) return;
     const now = performance.now() / 1000;
-    if (key && this.cfg.items?.[key] && key !== this.want) {
-      this.want = key; this.preload(key);
-      if (this.phase === 'idle' || this.phase === 'open' || this.phase === 'opening') { this.phase = 'closing'; this.t0 = now; this.k0 = this.k; }
+    if (t != null && this.lastT != null && Math.abs(t - this.lastT - dt) > 1.5) { this.openedAt = -1e9; this.seekAt = now; }
+    this.lastT = t;
+    if (key && this.cfg.items?.[key] && key !== this.want) { this.want = key; this.preload(key); }
+    // шинэ баримт: одоогийнх дор хаяж MIN_OPEN сек бүтэн харагдсаны дараа л солино (хэт хурдан солигдохоос сэргийлнэ)
+    if (this.want && this.want !== this.shown &&
+        (this.phase === 'idle' || (this.phase === 'open' && now - this.openedAt >= MIN_OPEN))) {
+      this.phase = 'closing'; this.t0 = now; this.k0 = this.k;
     }
     if (this.phase === 'closing') {
-      this._setK(Math.max(0, this.k0 * (1 - (now - this.t0) / 0.9)));
+      this._setK(Math.max(0, this.k0 * (1 - (now - this.t0) / ROLL_UP)));
       if (this.k <= 0) {
         this.phase = 'loading';
         const want = this.want;
@@ -114,8 +120,9 @@ export class EvidenceBoard {
         });
       }
     } else if (this.phase === 'opening') {
-      this._setK(Math.min(1, (now - this.t0) / 1.6));
-      if (this.k >= 1) this.phase = 'open';
+      this._setK(Math.min(1, (now - this.t0) / UNROLL));
+      // үсрэлтийн дараах эхний карт хуучирсан байж болох тул хүлээлгэхгүй
+      if (this.k >= 1) { this.phase = 'open'; this.openedAt = now - (this.seekAt ?? -1e9) < 4 ? -1e9 : now; }
     }
   }
 
