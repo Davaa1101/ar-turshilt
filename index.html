@@ -102,6 +102,7 @@
     <button id="arBtn" class="btn" hidden>Шалан дээр тавих (AR)</button>
     <button id="centerBtn" class="btn ghost" hidden aria-label="Голлуулах">⌖ Голлуулах</button>
     <a id="markerLink" class="btn ghost" href="marker.html" hidden style="text-decoration:none">🖼 Зураг таних</a>
+    <button id="joinBtn" class="btn ghost" hidden>👥 Ангид нэгдэх</button>
   </div>
 </div>
 
@@ -311,7 +312,34 @@ const isHMD = isHeadset();
 function sendStatus() {
   classLink?.send({ type: 'status', device: isHMD ? 'Quest' : isMobile ? 'утас/таблет' : 'компьютер', calibrated: isHMD ? hmdCalibrated : true });
 }
+// «Ангид нэгдэх»: багшийн хуудасны 4 оронтой кодыг оруулж ангийн горимд орно (Quest-д урт хаяг бичих шаардлагагүй).
+// Сүүлд нэгдсэн кодыг төхөөрөмж санаж, дараа нь нэг дараад нэгдэхийг санал болгоно. Ангийн горимд «Анги: код ✕» = гарах.
+const LAST_ROOM_KEY = 'ar-turshilt-last-room';
+const lastRoom = (() => { try { return localStorage.getItem(LAST_ROOM_KEY) || ''; } catch { return ''; } })();
+function joinRoom(code) {
+  code = String(code || '').replace(/[^\w-]/g, '').slice(0, 24);
+  if (!code) return;
+  const q = new URLSearchParams(location.search); q.set('room', code); q.set('m', current); q.delete('debug');
+  location.search = q.toString();
+}
+function leaveRoom() { const q = new URLSearchParams(location.search); q.delete('room'); location.search = q.toString(); }
+function showJoin() {
+  showPanel(`<h2>Ангид нэгдэх</h2>
+    <p>Багшийн хуудсан дээрх <b>4 оронтой кодыг</b> оруулна уу. Дараа нь хичээлийг багш удирдана.</p>
+    <input id="roomIn" inputmode="numeric" autocomplete="off" maxlength="24" placeholder="жишээ: 4827"
+      style="font-size:2rem;text-align:center;letter-spacing:.2em;width:100%;box-sizing:border-box;padding:10px;border-radius:12px;border:0;margin:6px 0 12px">
+    <div class="row"><button class="btn" id="roomGo">Нэгдэх</button>${lastRoom ? `<button class="btn ghost" id="roomLast">Өмнөх анги: ${lastRoom}</button>` : ''}<button class="btn ghost" id="roomCancel">Болих</button></div>`);
+  const inp = $('roomIn'); inp.value = lastRoom; setTimeout(() => inp.focus(), 50);
+  inp.onkeydown = (e) => { if (e.key === 'Enter') joinRoom(inp.value); };
+  $('roomGo').onclick = () => joinRoom(inp.value);
+  if (lastRoom) $('roomLast').onclick = () => joinRoom(lastRoom);
+  $('roomCancel').onclick = hidePanel;
+}
+$('joinBtn').onclick = () => (ROOM ? leaveRoom() : showJoin());
+$('joinBtn').hidden = !MODELS[current]?.lesson;   // хичээлтэй хуудсанд л
 if (ROOM) {
+  try { localStorage.setItem(LAST_ROOM_KEY, ROOM); } catch { /* хувийн цонх */ }
+  $('joinBtn').textContent = `👥 Анги: ${ROOM} ✕`; $('joinBtn').title = 'Ангиас гарах';
   document.body.classList.add('class-mode');
   narrator.setQuiet(true);   // дууг багшийн төхөөрөмжөөс (чанга яригч); багш шилнүүдэд дуу асааж болно
   classLink = joinClass(ROOM, {
