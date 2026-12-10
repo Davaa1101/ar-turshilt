@@ -432,7 +432,7 @@
       "lance": {
         "model": "models/props/fire_lance.glb",
         "name": "Галт жад",
-        "note": "Жадны үзүүрт дарьтай хулсан хоолой"
+        "note": "Дарьтай хулсан хоолой. Барьж аваад шидээрэй!", "fire": {"muzzle": [0.35, 0.355, 0], "dir": [0.988, 0.156, 0], "fuse": [0.089, 0.354, 0]}
       },
       "celadon": {
         "model": "models/props/celadon.glb",

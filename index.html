@@ -129,10 +129,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Narrator } from './js/narrator.js';
 import { MapBoard } from './js/mapboard.js?v=10';
-import { PropStand } from './js/props.js?v=5';
+import { PropStand } from './js/props.js?v=6';
 import { EvidenceBoard } from './js/evidence.js?v=3';
 import { BgMusic } from './js/music.js?v=2';
-import { HMD, isHeadset } from './js/hmd.js?v=5';
+import { HMD, isHeadset } from './js/hmd.js?v=6';
 import { joinClass } from './js/classroom.js?v=2';
 
 const $ = (id) => document.getElementById(id);
@@ -193,12 +193,13 @@ const MODELS = {
   // Хичээл «Тан, Сүн улс» (lessons/tangsong.json): эхлээд Ли Юань, дараа нь самбарын нөгөө талаас Жао Куанжин ярина;
   // яригч солигдоход газрын зураг хуйлагдаж, Сүн улсын зураг задарна
   // Урд нь 3D ширээн газрын зураг (lesson.map.table), Жао Куанжины хажууд Сүн улсын нээлтүүд эргэдэг тавцан дээр (lesson.props, js/props.js)
-  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=16' },
+  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=17' },
   // Жао Куанжин (Сүн улсыг үндэслэгч): дүрийн хуудаснаас Hunyuan3D-2mv + зурагнаас текстур, гарын ястай; малгайн урт далавчийг Blender-т нэмсэн
-  zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=7', dist: 3.6, height: 1.85, look: 0.5 },
+  // hidden: дээд цэсэнд харагдахгүй (хичээлийн lesson.cast-д л ашиглана) — багшийн хүсэлтээр «Жао Куанжин» товчийг хассан (2026-12-10)
+  zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=7', dist: 3.6, height: 1.85, look: 0.5, hidden: true },
 };
 let current = new URLSearchParams(location.search).get('m');
-if (!MODELS[current]) current = 'liyuananim';   // анхдагч: «Тан, Сүн улс» хичээл
+if (!MODELS[current] || MODELS[current].hidden) current = 'liyuananim';   // анхдагч: «Тан, Сүн улс» хичээл
 
 const loader = new GLTFLoader();
 const cache = {};
@@ -386,7 +387,8 @@ async function syncCast() {
 }
 // Эд зүйлсийн тавцан (lesson.props): одоогийн өгүүлбэрт харгалзах эд зүйл (segment.props[өгүүлбэр])
 const props = new PropStand(loader);
-props.getCtx = () => { if (!narrator._ctx) narrator._unlockAudio?.(); return narrator._ctx; };   // шаазан цохих дуу (хэрэглэгч дарсан үед)
+props.getCtx = () => { if (!narrator._ctx) narrator._unlockAudio?.(); return narrator._ctx; };   // шаазан цохих, галт жадны дуу (хэрэглэгч дарсан үед)
+props.getCam = () => (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);   // галт жадны бөөмсийг камер руу эргүүлэх
 // Ярианы ард намуухан эртний хөгжим (lesson.music): яриа энэ төхөөрөмж дээр сонсогдож байх үед л (ангид бол багшийнхаас)
 const music = new BgMusic(() => narrator._ctx);
 // Үзмэрийн байрлал (Quest-ийн X-ээр тавьсан) хичээл тус бүрд хадгалагдана
@@ -483,7 +485,9 @@ async function showModel(id) {
 function renderSwitcher() {
   const box = $('models');
   box.innerHTML = '';
-  for (const [id, m] of Object.entries(MODELS)) {
+  const list = Object.entries(MODELS).filter(([, m]) => !m.hidden);
+  box.style.display = list.length < 2 ? 'none' : '';   // ганц хичээл бол цэс хэрэггүй
+  for (const [id, m] of list) {
     const b = document.createElement('button');
     b.textContent = m.name;
     if (id === current) b.className = 'on';

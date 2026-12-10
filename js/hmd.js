@@ -132,8 +132,8 @@ export class HMD {
   setCaption(st, status = '') {
     if (!this.caption || !st) return;
     const s = st.sentences?.[Math.max(0, st.activeSentence)] || '';
-    const foot = status || (this.classMode ? 'Багш удирдаж байна · X: эд зүйл байрлуулах · Y: дахин тохируулах'
-      : 'A: ярих / зогсох · B: дараах · X: эд зүйл байрлуулах · Y: дахин тохируулах');
+    const foot = status || (this.classMode ? 'Багш удирдаж байна · X: эд зүйл байрлуулах · Y: дахин тохируулах · Гох: галт жадыг барьж шидэх'
+      : 'A: ярих / зогсох · B: дараах · X: эд зүйл байрлуулах · Y: дахин тохируулах · Гох: галт жадыг барьж шидэх');
     const idle = this.classMode ? 'Багш хичээлийг эхлүүлэхийг хүлээж байна…' : 'A товч дарвал Ли Юань ярьж эхэлнэ.';
     drawPanel(this.caption, { title: [st.speakerName, st.heading || st.title].filter(Boolean).join(' · '), body: st.playing || st.index > 1 || st.activeSentence > 0 ? s : idle, foot, size: 46 });
   }
@@ -148,13 +148,18 @@ export class HMD {
   _grabStart(c) {
     if (this.state !== 'placed' || !this.props?.rigs.size) return;
     const rc = this._ray(c), slot = this.props.pick(rc); if (!slot) return;
+    // галт жад: гохоор барьж авна (тавиур дээр шинэ жад гарч ирнэ), суллахад шидэгдэнэ
+    if (this.props.throwable(slot)) { if (!this.carry && this.props.take(slot, c)) this.carry = { c, slot }; return; }
     const hit = rc.intersectObject(slot.hit, false)[0]; if (!hit) return;
     const ctr = new THREE.Vector3().setFromMatrixPosition(slot.group.matrixWorld);
     this.grab = { c, slot, ctr, y: hit.point.y, last: Math.atan2(hit.point.x - ctr.x, hit.point.z - ctr.z), t: performance.now() };
     this.props.grab(slot);
     this.props.strike(slot);   // гангар шаазан: шилний чанга яригчаас цохих дуу (дуутай эд зүйлд)
   }
-  _grabEnd(c) { if (this.grab?.c === c) { this.props.release(); this.grab = null; } }
+  _grabEnd(c) {
+    if (this.carry?.c === c) { this.props.throwCarried(this.carry.slot); this.carry = null; return; }   // галт жад шидэх
+    if (this.grab?.c === c) { this.props.release(); this.grab = null; }
+  }
   // Барьсан цэгийг тавцангийн тэнхлэгийг тойруулан дагуулна (гадаргуугаас нь барьж эргүүлж буй мэт)
   _grabUpdate() {
     const g = this.grab; if (!g) return;
@@ -237,6 +242,7 @@ export class HMD {
     this._grabUpdate();
     for (const c of this.ctrls) {
       const ray = c.userData.ray;
+      if (this.carry?.c === c) { ray.visible = false; continue; }   // жад барьсан гар: туяа хэрэггүй
       if (!calib && this.state === 'placed' && c.userData.src && this.props?.rigs.size) {
         const rc = this._ray(c), slot = this.grab?.c === c ? this.grab.slot : this.props.pick(rc);
         const hit = slot && rc.intersectObject(slot.hit, false)[0];
@@ -319,6 +325,7 @@ export class HMD {
       c.userData.ray?.removeFromParent(); c.userData = {};
     }
     for (const o of [this.stage, this.instr, this.reticle, this.markA, ...(this.ctrls || [])]) o?.removeFromParent();
+    if (this.carry) { this.props?.cancelCarry(this.carry.slot); this.carry = null; }
     this.anchor = null; this.staticMatrix = null; this.pending = null; this.state = null; this.grab = null; this.props?.release();
     this.onEnd?.();
   }
