@@ -1,27 +1,26 @@
 // Түүхэн баримтын самбар (lesson.evidence): дүрүүдийн ард, хуучин босоо газрын зургийн самбартай ижил хуйлмал.
-// Ярианд дурдагдаж буй зүйлийн бодит олдвор, баримтын (музейн эд өлгийн зүйл, хадгалагдан үлдсэн барилга, бичээс, зураг)
-// гэрэл зураг, нэр, он, хаана байгаа, товч тайлбар, зургийн эх сурвалжийг харуулна.
-// Солигдоход дээшээ хуйлагдаж (0.6 сек), шинэ баримттайгаар дахин задарна (1.1 сек). Карт бүр дор хаяж 7 сек бүтэн харагдана.
+// Ярианд дурдагдаж буй зүйлийн (хүн бол хөрөг, хот бол туурь, эд зүйл бол олдвор) гэрэл зураг, нэр, он, хаана байгаа,
+// товч тайлбар, зургийн эх сурвалжийг харуулна.
+// Анх задрахдаа (1.1 сек) дээрээс доош задарна. Нээлттэй үед карт солигдохдоо 0.45 сек-д уусаж солигдоно (хоёр canvas).
+// Карт бүр дор хаяж MIN_OPEN сек харагдана; бичлэг үсэрвэл хүлээлгүйгээр шууд солино.
 //   lesson.evidence = { board: { x, z, width, height, top }, items: { key: { img, title, date, place, text, credit } } }
 //   segment.evidence = "key" эсвэл өгүүлбэр бүрт ["key", "", ...] ("" = өмнөхийг үлдээнэ)
 import * as THREE from 'three';
 
 const CW = 2048;
-const ROLL_UP = 0.6, UNROLL = 1.1, MIN_OPEN = 7;   // сек
+const UNROLL = 1.1, FADE = 0.45, MIN_OPEN = 4;   // сек
 const FONT = '"Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", sans-serif';
 const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const loadImage = (src) => new Promise((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = rej; i.src = src; });
 
 export class EvidenceBoard {
   constructor() {
-    this.canvas = document.createElement('canvas');
-    this.canvas.width = CW; this.canvas.height = 1400;
-    this.ctx = this.canvas.getContext('2d');
-    this.tex = new THREE.CanvasTexture(this.canvas);
-    this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 8;
+    this.canvases = [0, 1].map(() => { const c = document.createElement('canvas'); c.width = CW; c.height = 1400; return c; });
+    this.texes = this.canvases.map((c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; });
+    this.front = 0;   // одоо харагдаж буй canvas
     this.rigs = new Set();
     this.cfg = null; this._cache = new Map();
-    this.k = 0; this.shown = null; this.want = null; this.phase = 'idle'; this.t0 = 0;
+    this.k = 0; this.shown = null; this.want = null; this.phase = 'idle'; this.t0 = 0; this.fade = 0;
   }
 
   load(cfg) {
@@ -29,8 +28,8 @@ export class EvidenceBoard {
     this.cfg = cfg;
     const b = cfg.board || {};
     this.W = b.width || 2.2; this.H = b.height || 1.5; this.top = b.top ?? 2.45; this.x = b.x ?? 1.65; this.z = b.z ?? -0.45;
-    this.canvas.height = Math.round(CW * this.H / this.W); this.tex.dispose();
-    this.k = 0; this.shown = null; this.want = null; this.phase = 'idle';
+    this.canvases.forEach((c, i) => { c.height = Math.round(CW * this.H / this.W); this.texes[i].dispose(); });
+    this.k = 0; this.shown = null; this.want = null; this.phase = 'idle'; this.fade = 0;
     this._setK(0);
   }
 
@@ -43,7 +42,7 @@ export class EvidenceBoard {
 
   // ---------- 3D ----------
   createRig() {
-    const { W, top } = this, H = this.H;
+    const { W, top } = this;
     const g = new THREE.Group(); g.name = 'EvidenceBoard'; g.position.set(this.x, 0, this.z);
     const lac = new THREE.MeshStandardMaterial({ color: 0x7a1e14, roughness: 0.45, metalness: 0.05 });
     const wood = new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.6 });
@@ -72,19 +71,26 @@ export class EvidenceBoard {
     const topRod = rod(); topRod.position.set(0, top, 0); g.add(topRod);
     const bottom = rod(); g.add(bottom);
     const mount = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.08, 1).translate(0, -0.5, 0), silk); mount.position.set(0, top, 0); g.add(mount);
-    const card = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0), new THREE.MeshBasicMaterial({ map: this.tex, toneMapped: false }));
-    card.position.set(0, top - 0.05, 0.003); g.add(card);
-    g.traverse((o) => { if (o.isMesh && o !== card && o !== mount) o.castShadow = true; });
-    g.userData = { card, mount, bottom, H };
+    // хоёр карт давхар: урдах нь (front) харагдана, шинэ нь дээр нь уусаж гарна
+    const cards = this.texes.map((t) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0), new THREE.MeshBasicMaterial({ map: t, toneMapped: false, transparent: true }));
+      m.position.set(0, top - 0.05, 0.003); g.add(m); return m;
+    });
+    g.traverse((o) => { if (o.isMesh && !cards.includes(o) && o !== mount) o.castShadow = true; });
+    g.userData = { cards, mount, bottom };
     this.rigs.add(g); this._apply(g, ease(this.k));
     return g;
   }
   removeRig(g) { this.rigs.delete(g); g.removeFromParent(); }
 
   _apply(g, k) {
-    const u = g.userData, kk = Math.max(0.002, k);
-    u.card.scale.set(this.W, this.H * kk, 1);
-    u.card.visible = k > 0.003;
+    const u = g.userData, kk = Math.max(0.002, k), back = 1 - this.front;
+    u.cards.forEach((c, i) => {
+      c.scale.set(this.W, this.H * kk, 1);
+      const a = i === this.front ? 1 : this.fade;
+      c.material.opacity = a; c.visible = k > 0.003 && a > 0.001;
+      c.position.z = i === back ? 0.0045 : 0.003;   // уусаж гарч буй нь урд талд
+    });
     u.mount.scale.y = this.H * kk + 0.1;
     u.bottom.position.set(0, this.top - 0.1 - this.H * kk, 0);
   }
@@ -92,7 +98,11 @@ export class EvidenceBoard {
     this.k = k;
     const e = ease(k), kk = Math.max(0.002, e);
     this.rigs.forEach((g) => this._apply(g, e));
-    this.tex.repeat.set(1, kk); this.tex.offset.set(0, 1 - kk);   // зураг дээрээс доош задарна (шахагдахгүй)
+    this.texes.forEach((t) => { t.repeat.set(1, kk); t.offset.set(0, 1 - kk); });   // зураг дээрээс доош задарна (шахагдахгүй)
+  }
+  _drawTo(i, it, img) {
+    this.canvas = this.canvases[i]; this.ctx = this.canvas.getContext('2d'); this.tex = this.texes[i];
+    this._draw(it, img);
   }
 
   // key: одоо харуулах баримт (null = өмнөхийг үлдээнэ)
@@ -103,28 +113,33 @@ export class EvidenceBoard {
     if (t != null && this.lastT != null && Math.abs(t - this.lastT - dt) > 1.5) { this.openedAt = -1e9; this.seekAt = now; }
     this.lastT = t;
     if (key && this.cfg.items?.[key] && key !== this.want) { this.want = key; this.preload(key); }
-    // шинэ баримт: одоогийнх дор хаяж MIN_OPEN сек бүтэн харагдсаны дараа л солино (хэт хурдан солигдохоос сэргийлнэ)
-    if (this.want && this.want !== this.shown &&
-        (this.phase === 'idle' || (this.phase === 'open' && now - this.openedAt >= MIN_OPEN))) {
-      this.phase = 'closing'; this.t0 = now; this.k0 = this.k;
+    const ready = this.want && this.want !== this.shown;
+    if (ready && this.phase === 'idle') {   // анх: шинэ картыг зураад задална
+      this.phase = 'loading';
+      const want = this.want;
+      this.preload(want).then((img) => {
+        this._drawTo(this.front, this.cfg.items[want], img); this.shown = want;
+        this.phase = 'opening'; this.t0 = performance.now() / 1000;
+      });
+    } else if (ready && this.phase === 'open' && now - this.openedAt >= MIN_OPEN) {   // нээлттэй: уусгаж солино
+      this.phase = 'loading';
+      const want = this.want;
+      this.preload(want).then((img) => {
+        this._drawTo(1 - this.front, this.cfg.items[want], img); this.shown = want;
+        this.phase = 'fading'; this.t0 = performance.now() / 1000; this.fade = 0;
+      });
     }
-    if (this.phase === 'closing') {
-      this._setK(Math.max(0, this.k0 * (1 - (now - this.t0) / ROLL_UP)));
-      if (this.k <= 0) {
-        this.phase = 'loading';
-        const want = this.want;
-        this.preload(want).then((img) => {
-          if (this.want !== want) { this.phase = 'closing'; this.t0 = performance.now() / 1000; this.k0 = 0; return; }
-          this._draw(this.cfg.items[want], img); this.shown = want;
-          this.phase = 'opening'; this.t0 = performance.now() / 1000;
-        });
-      }
-    } else if (this.phase === 'opening') {
+    if (this.phase === 'opening') {
       this._setK(Math.min(1, (now - this.t0) / UNROLL));
-      // үсрэлтийн дараах эхний карт хуучирсан байж болох тул хүлээлгэхгүй
-      if (this.k >= 1) { this.phase = 'open'; this.openedAt = now - (this.seekAt ?? -1e9) < 4 ? -1e9 : now; }
+      if (this.k >= 1) this._opened(now);
+    } else if (this.phase === 'fading') {
+      this.fade = ease(Math.min(1, (now - this.t0) / FADE));
+      this.rigs.forEach((g) => this._apply(g, 1));
+      if (this.fade >= 1) { this.front = 1 - this.front; this.fade = 0; this.rigs.forEach((g) => this._apply(g, 1)); this._opened(now); }
     }
   }
+  // үсрэлтийн дараах эхний карт хуучирсан байж болох тул хүлээлгэхгүй
+  _opened(now) { this.phase = 'open'; this.openedAt = now - (this.seekAt ?? -1e9) < 4 ? -1e9 : now; }
 
   // ---------- Карт зурах: зүүн талд гэрэл зураг, баруун талд нэр, он, хаана, тайлбар; доор эх сурвалж ----------
   _draw(it, img) {
