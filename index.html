@@ -133,7 +133,7 @@ import { PropStand } from './js/props.js?v=6';
 import { EvidenceBoard } from './js/evidence.js?v=4';
 import { BgMusic } from './js/music.js?v=2';
 import { HMD, isHeadset } from './js/hmd.js?v=6';
-import { joinClass } from './js/classroom.js?v=2';
+import { joinClass } from './js/classroom.js?v=3';
 
 const $ = (id) => document.getElementById(id);
 const video = $('cam'), hint = $('hint'), arBtn = $('arBtn'), centerBtn = $('centerBtn');
@@ -318,7 +318,7 @@ if (ROOM) {
     onState: (m) => {
       if (!narrator.lesson?.audio) return;
       narrator.setQuiet(!m.sound);
-      narrator.syncTo(m.t + (m.playing ? 0.08 : 0), !!m.playing);   // сүлжээний саатлыг бага зэрэг нөхнө
+      narrator.syncTo(m.t + (m.playing ? (m.lat ?? 0.08) : 0), !!m.playing);   // сүлжээний саатлыг нөхнө (шууд ~0.08 сек, сервер: ping-ээр хэмжсэн)
     },
     onCommand: (m) => {
       if (m.type === 'recalibrate') hmd?.recalibrate();

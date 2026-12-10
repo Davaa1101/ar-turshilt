@@ -53,6 +53,7 @@
         <p style="margin:10px 0 6px;color:var(--muted)">Шил, таблет бүр дээр энэ хаягийг нээнэ (Quest-д хавчуурга болгож хадгалвал дараа нь шууд нээгдэнэ):</p>
         <div class="url" id="url"></div>
         <p id="netState" style="margin:8px 0 0"><span class="dot"></span>Холбогдож байна…</p>
+        <p id="relayState" style="margin:4px 0 0;color:var(--muted)"><span class="dot"></span>Сервер (MQTT): холбогдож байна…</p>
       </div>
       <div class="qr" id="qr" title="Таблет, утсаар уншуулна"></div>
     </div>
@@ -96,7 +97,7 @@
 
 <script type="module">
 import { Narrator } from './js/narrator.js';
-import { hostClass } from './js/classroom.js?v=2';
+import { hostClass } from './js/classroom.js?v=3';
 import { BgMusic } from './js/music.js?v=2';
 
 const $ = (id) => document.getElementById(id);
@@ -171,6 +172,8 @@ try {
     getState: state,
     sticky: savedProps ? { props: { type: 'props', layout: savedProps } } : {},   // Quest-ээр байрлуулсан үзмэрийг шинэ төхөөрөмжид
     onRelay: (m) => lsSet(propsKey, JSON.stringify(m.layout)),
+    // MQTT сервер: Wi-Fi төхөөрөмжүүдийг хооронд нь хаасан, эсвэл өөр сүлжээнд байсан ч энэ замаар холбогдоно
+    onRelayStatus: (up) => { $('relayState').innerHTML = `<span class="dot ${up ? 'ok' : ''}"></span>Сервер (MQTT): ${up ? 'холбогдсон ✓ — өөр сүлжээнээс ч холбогдоно' : 'холбогдож байна…'}`; },
     onStatus: (s) => {
       if (s === 'open') net('Бэлэн — төхөөрөмжүүд холбогдож болно', true);
       else if (s === 'taken') net('Энэ код өөр цонхонд нээлттэй байна — тэр цонхыг хаавал хэдэн секундэд холбогдоно (эсвэл «Шинэ код»).', false);
