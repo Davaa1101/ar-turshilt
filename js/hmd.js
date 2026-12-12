@@ -8,7 +8,9 @@
 // Удирдлага: баруун A — ярих/зогсох, B — дараах, зүүн бариулын товч (thumbstick дарах) — өмнөх, Y — дахин тохируулах,
 // X — үзмэрийн 5 эд зүйлийг (js/props.js) нэг нэгээр нь байрлуулах: дүрүүдийг A, B-ээр тавьсантай адил шалан дээр зааж
 // гохоо дарна; дуусмагц хадгалж, ангийн горимд бүх төхөөрөмжид илгээнэ (onPropsPlaced). Ангийн горимд зөвхөн X, Y.
-// Үзмэр рүү зааж гохоо дарвал материалынх нь дуу гарна (props.strike): шаазан, хүрэл зоос, шавар, цаас, луужин ...
+// Үзмэр рүү зааж гохоо дарвал хэрэглээг нь үзүүлнэ (props.use: материалын дуу + хөдөлгөөн, js/exhibits.js).
+// Хажуу (барих) товчоор үзмэрийг гартаа авч эргүүлж үзнэ; суллахад унаж (шаазан, шавар бол хагарч дахин нийлнэ),
+// тавцангийнхаа дэргэд суллавал байрандаа очно.
 // Үзмэрийн эд зүйл (js/props.js) рүү зааход туяа гарна; гохоо дарсаар гараа хажуу тийш хөдөлгөвөл эд зүйл эргэнэ.
 import * as THREE from 'three';
 
@@ -45,9 +47,11 @@ function drawPanel(mesh, { title = '', body = '', foot = '', size = 46 }) {
   ctx.textBaseline = 'top';
   if (title) { ctx.font = `bold ${Math.round(size * 0.8)}px system-ui, sans-serif`; ctx.fillStyle = '#ffcf7a'; ctx.fillText(title, pad, y); y += size * 0.8 + 12; }
   ctx.font = `${size}px system-ui, sans-serif`; ctx.fillStyle = '#fff';
-  const footH = foot ? 40 : 0;
+  ctx.font = '30px system-ui, sans-serif';
+  const footL = foot ? wrap(ctx, foot, W - 2 * pad).slice(0, 2) : [], footH = footL.length * 36;
+  ctx.font = `${size}px system-ui, sans-serif`;
   for (const l of wrap(ctx, body, W - 2 * pad)) { if (y + size > H - pad - footH) break; ctx.fillText(l, pad, y); y += size * 1.18; }
-  if (foot) { ctx.font = '30px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.72)'; ctx.fillText(foot, pad, H - pad - 30); }
+  if (footL.length) { ctx.font = '30px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.72)'; footL.forEach((l, i) => ctx.fillText(l, pad, H - pad - footH + 4 + i * 36)); }
   tex.needsUpdate = true;
 }
 
@@ -71,7 +75,7 @@ export class HMD {
     shadow.position.x = cx_; shadow.receiveShadow = true; this.stage.add(shadow);
     // Хадмал: газрын зургийн доор (самбартай бол), эс бөгөөс дүрийн хажууд
     const b = this.board?.cfg?.board, tb = this.board?.table;
-    this.caption = textPanel(2.0, 0.42);
+    this.caption = textPanel(2.0, 0.56);   // 2 мөр хадмал + 2 мөр товчны тайлбар
     this.caption.position.set(b ? b.x || 0 : 0.9, 0.55, (b ? b.z || 0 : 0) + 0.08);
     if (tb) {   // 3D ширээтэй бол ширээний урд талд (самбарын доор бол ширээ хаана)
       const front = tb.z + tb.depth * Math.cos(THREE.MathUtils.degToRad(tb.tilt)) / 2;
@@ -87,7 +91,8 @@ export class HMD {
         new THREE.LineBasicMaterial({ color: 0x7fe0ff }));
       ray.visible = false; c.add(ray);
       const h = { connected: (e) => { c.userData.src = e.data; }, disconnected: () => { c.userData.src = null; }, select: () => this._onSelect(c),
-        selectstart: () => this._grabStart(c), selectend: () => this._grabEnd(c) };
+        selectstart: () => this._grabStart(c), selectend: () => this._grabEnd(c),
+        squeezestart: () => this._holdStart(c), squeezeend: () => this._holdEnd(c) };
       for (const [k, f] of Object.entries(h)) c.addEventListener(k, f);
       c.userData.ray = ray; c.userData.h = h;
       scene.add(c);
@@ -132,8 +137,8 @@ export class HMD {
   setCaption(st, status = '') {
     if (!this.caption || !st) return;
     const s = st.sentences?.[Math.max(0, st.activeSentence)] || '';
-    const foot = status || (this.classMode ? 'Багш удирдаж байна · X: эд зүйл байрлуулах · Y: дахин тохируулах · Гох: галт жадыг барьж шидэх'
-      : 'A: ярих / зогсох · B: дараах · X: эд зүйл байрлуулах · Y: дахин тохируулах · Гох: галт жадыг барьж шидэх');
+    const foot = status || (this.classMode ? 'Багш удирдаж байна · X: эд зүйл байрлуулах · Y: дахин тохируулах · Гох: үзмэрийн хэрэглээг үзэх, жад шидэх · Хажуу товч: гартаа барих'
+      : 'A: ярих / зогсох · B: дараах · X: эд зүйл байрлуулах · Y: дахин тохируулах · Гох: үзмэрийн хэрэглээг үзэх, жад шидэх · Хажуу товч: гартаа барих');
     const idle = this.classMode ? 'Багш хичээлийг эхлүүлэхийг хүлээж байна…' : 'A товч дарвал Ли Юань ярьж эхэлнэ.';
     drawPanel(this.caption, { title: [st.speakerName, st.heading || st.title].filter(Boolean).join(' · '), body: st.playing || st.index > 1 || st.activeSentence > 0 ? s : idle, foot, size: 46 });
   }
@@ -154,11 +159,23 @@ export class HMD {
     const ctr = new THREE.Vector3().setFromMatrixPosition(slot.group.matrixWorld);
     this.grab = { c, slot, ctr, y: hit.point.y, last: Math.atan2(hit.point.x - ctr.x, hit.point.z - ctr.z), t: performance.now() };
     this.props.grab(slot);
-    this.props.strike(slot);   // шилний чанга яригчаас тухайн эд зүйлийн дуу (шаазан «дин», цаас шаржигнах, луужин эргэлдэх)
+    this.props.use(slot);   // хэрэглээг үзүүлэх: шилний чанга яригчаас дуу, тавцан дээр хөдөлгөөн
   }
   _grabEnd(c) {
     if (this.carry?.c === c) { this.props.throwCarried(this.carry.slot); this.carry = null; return; }   // галт жад шидэх
     if (this.grab?.c === c) { this.props.release(); this.grab = null; }
+  }
+  // Хажуу (барих) товч: үзмэрийг гартаа авна (галт жадыг ч мөн), суллахад унагаана
+  _holdStart(c) {
+    if (this.state !== 'placed' || !this.props?.rigs.size || this.held?.c === c || this.carry?.c === c) return;
+    const slot = this.props.pick(this._ray(c)); if (!slot) return;
+    if (this.props.throwable(slot)) { if (!this.carry && this.props.take(slot, c)) this.carry = { c, slot, squeeze: true }; return; }
+    if (this.grab?.slot === slot) { this.props.release(); this.grab = null; }
+    if (this.props.pickUp(slot, c, 'hand')) this.held = { c, slot };
+  }
+  _holdEnd(c) {
+    if (this.carry?.c === c && this.carry.squeeze) { this.props.throwCarried(this.carry.slot); this.carry = null; return; }
+    if (this.held?.c === c) { this.props.dropHeld(this.held.slot); this.held = null; }
   }
   // Барьсан цэгийг тавцангийн тэнхлэгийг тойруулан дагуулна (гадаргуугаас нь барьж эргүүлж буй мэт)
   _grabUpdate() {
@@ -242,7 +259,7 @@ export class HMD {
     this._grabUpdate();
     for (const c of this.ctrls) {
       const ray = c.userData.ray;
-      if (this.carry?.c === c) { ray.visible = false; continue; }   // жад барьсан гар: туяа хэрэггүй
+      if (this.carry?.c === c || this.held?.c === c) { ray.visible = false; continue; }   // жад, үзмэр барьсан гар: туяа хэрэггүй
       if (!calib && this.state === 'placed' && c.userData.src && this.props?.rigs.size) {
         const rc = this._ray(c), slot = this.grab?.c === c ? this.grab.slot : this.props.pick(rc);
         const hit = slot && rc.intersectObject(slot.hit, false)[0];
@@ -326,6 +343,7 @@ export class HMD {
     }
     for (const o of [this.stage, this.instr, this.reticle, this.markA, ...(this.ctrls || [])]) o?.removeFromParent();
     if (this.carry) { this.props?.cancelCarry(this.carry.slot); this.carry = null; }
+    if (this.held) { this.props?.cancelHeld(this.held.slot); this.held = null; }
     this.anchor = null; this.staticMatrix = null; this.pending = null; this.state = null; this.grab = null; this.props?.release();
     this.onEnd?.();
   }

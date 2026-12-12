@@ -9,124 +9,13 @@
 // items[key].needle = { node, pivot } — луужингийн шанага: тавцан эргэхэд ч бариул нь үргэлж өмнө зүг (+Z, үзэгчид рүү) заана;
 //   товшиход шанага эргэлдэж, дахин өмнө зүгт тогтоно.
 import * as THREE from 'three';
+import { playSound, fireSound } from './sounds.js?v=2';
+import { DEMOS, pickUp, putBack, dropHeld, turnHeld, zoomHeld, cancelHeld, updateHeld } from './exhibits.js?v=1';
 
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const AUTO_SPIN = 0.35;   // рад/сек
-const HOLD = 4;           // хүн эргүүлсний дараа өөрөө эргэхээ хэдэн сек түр зогсоох
-
-// Цохих дуу: үндсэн авиа + гармоник бус хэсгүүд ([харьцаа, хүч, унтрах сек]) + цохилтын богино «тык».
-// Файлгүй, Web Audio-р нийлэгжүүлнэ; цохих бүрт өндөр нь бага зэрэг өөр. items[key].sound = түлхүүр.
-const SOUNDS = {
-  porcelain: { f0: 980, gain: 0.15, click: 2500, parts: [[1, 1, 2.6], [1.0035, 0.55, 2.3], [2.32, 0.42, 1.3], [4.22, 0.2, 0.7], [6.71, 0.1, 0.4], [9.4, 0.05, 0.22]] },
-  // гурван өнгийн ваар: паалантай шавар — нам, богино «тог»
-  pottery: { f0: 410, gain: 0.2, click: 900, parts: [[1, 1, 0.32], [2.08, 0.5, 0.2], [3.86, 0.25, 0.12], [5.9, 0.1, 0.07]] },
-  // хүрэл зоос: тод, удаан дуугарах «дин»
-  bronze: { f0: 1650, gain: 0.12, click: 3500, parts: [[1, 1, 1.9], [1.006, 0.6, 1.7], [2.76, 0.5, 1.1], [5.4, 0.25, 0.6], [8.93, 0.12, 0.35]] },
-  // хөдөлгөөнт үсгийн нэг шатаасан шавар үсэг: жижиг, хатуу «тик»
-  claybit: { f0: 1900, gain: 0.24, click: 2600, parts: [[1, 1, 0.06], [2.43, 0.5, 0.035], [4.1, 0.25, 0.02]] },
-};
-function strikeSound(ctx, P, vel = 1, delay = 0, fs = 1) {
-  const t = ctx.currentTime + 0.005 + delay, f0 = P.f0 * fs * (1 + (Math.random() - 0.5) * 0.03);
-  const out = ctx.createGain(); out.gain.value = P.gain * vel; out.connect(ctx.destination);   // ~ярианы түвшин
-  P.parts.forEach(([r, a, d]) => {
-    const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f0 * r;
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    o.connect(g).connect(out); o.start(t); o.stop(t + d + 0.05);
-  });
-  const n = ctx.createBufferSource(), b = ctx.createBuffer(1, Math.round(ctx.sampleRate * 0.03), ctx.sampleRate), d = b.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3;
-  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = P.click * fs;
-  const ng = ctx.createGain(); ng.gain.value = 0.45;
-  n.buffer = b; n.connect(hp).connect(ng).connect(out); n.start(t);
-}
-const whiteNoise = (ctx, dur) => {
-  const b = ctx.createBuffer(1, Math.round(ctx.sampleRate * dur), ctx.sampleRate), d = b.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  return b;
-};
-
-// Хөдөлгөөнт үсэг: төмөр хүрээн доторх шавар үсгүүд шажигнана (ойрхон, улам сийрэгжих 9 «тик»)
-function clatterSound(ctx, fs = 1) {
-  let d = 0;
-  for (let k = 0; k < 9; k++) {
-    strikeSound(ctx, SOUNDS.claybit, (0.5 + Math.random() * 0.5) * 0.86 ** k, d, fs * (0.75 + Math.random() * 0.6));
-    d += (0.018 + Math.random() * 0.045) * (1 + k * 0.15);
-  }
-}
-
-// Цаас: богино шаржигнах хэсгүүд + зөөлөн шуугиан, зурвас шүүлтүүрээр. note = цаасан мөнгө (хурц «шарх»), scroll = судар (зөөлөн)
-const PAPER = {
-  note: { dur: 0.34, bursts: 20, band: 3600, q: 0.75, gain: 0.5, snap: 0.55 },
-  scroll: { dur: 0.62, bursts: 30, band: 2300, q: 0.6, gain: 0.5, snap: 0 },
-};
-function paperSound(ctx, P, fs = 1) {
-  const sr = ctx.sampleRate, t = ctx.currentTime + 0.005, n = Math.round(sr * P.dur);
-  const b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0);
-  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * 0.14 * Math.exp(-4 * i / n);   // зөөлөн шуугиан
-  for (let k = 0; k < P.bursts; k++) {   // шаржигнах: эхэндээ шигүү
-    const i0 = Math.floor(n * 0.85 * Math.random() ** 1.6), len = Math.floor(sr * (0.004 + Math.random() * 0.02)), a = 0.3 + Math.random() * 0.7;
-    for (let i = 0; i < len && i0 + i < n; i++) d[i0 + i] += (Math.random() * 2 - 1) * a * Math.sin(Math.PI * i / len);
-  }
-  for (let i = 0; i < sr * 0.006 && P.snap; i++) d[i] += (Math.random() * 2 - 1) * P.snap * (1 - i / (sr * 0.006));   // мөнгө тэнийлгэх «шарх»
-  const src = ctx.createBufferSource(); src.buffer = b;
-  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 700;
-  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = P.band * fs; bp.Q.value = P.q;
-  const g = ctx.createGain(); g.gain.value = P.gain;
-  src.connect(hp).connect(bp).connect(g).connect(ctx.destination); src.start(t);
-}
-
-// Луужин: чулуун шанага хүрэл тавгийг «тинг» тогшоод, тавган дээр эргэлдэх шуугиан (эргэлт удааширна)
-function compassSound(ctx) {
-  strikeSound(ctx, SOUNDS.bronze, 0.5, 0, 0.55);
-  const t = ctx.currentTime + 0.02, dur = 1.9;
-  const src = ctx.createBufferSource(); src.buffer = whiteNoise(ctx, dur + 0.1);
-  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 1.2;
-  const am = ctx.createGain(); am.gain.value = 0.5;   // 0.5 ± 0.5: шанагын эргэлтээр савлана
-  const lfo = ctx.createOscillator(), lg = ctx.createGain(); lg.gain.value = 0.5;
-  lfo.frequency.setValueAtTime(5, t); lfo.frequency.exponentialRampToValueAtTime(0.7, t + dur);
-  const env = ctx.createGain();
-  env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(0.5, t + 0.05); env.gain.exponentialRampToValueAtTime(0.16, t + 1.2); env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  lfo.connect(lg).connect(am.gain);
-  src.connect(bp).connect(am).connect(env).connect(ctx.destination);
-  src.start(t); lfo.start(t); lfo.stop(t + dur + 0.05);
-}
-
-// items[key].sound → дуу. fs = items[key].pitch
-export function playSound(ctx, kind, fs = 1) {
-  if (kind === 'clatter') clatterSound(ctx, fs);
-  else if (PAPER[kind]) paperSound(ctx, PAPER[kind], fs);
-  else if (kind === 'compass') compassSound(ctx);
-  else if (SOUNDS[kind]) strikeSound(ctx, SOUNDS[kind], 1, 0, fs);
-}
-
-// Галт жад буудах дуу: гал хамхуул шаржигнах (0.3 сек) → дарь асах нам «пүү» → гал цацрах шуугиан (1.5 сек) + оч шаржигнах
-function fireSound(ctx) {
-  const t0 = ctx.currentTime + 0.01, t1 = t0 + 0.3, sr = ctx.sampleRate;
-  const out = ctx.createGain(); out.gain.value = 0.22; out.connect(ctx.destination);
-  const noise = (dur) => { const b = ctx.createBuffer(1, Math.round(sr * dur), sr), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; };
-  const env = (g, pts) => { g.gain.setValueAtTime(0.0001, pts[0][0]); for (const [t, v] of pts.slice(1)) g.gain.exponentialRampToValueAtTime(v, t); };
-  const fz = ctx.createBufferSource(), fh = ctx.createBiquadFilter(), fg = ctx.createGain();
-  fz.buffer = noise(0.32); fh.type = 'highpass'; fh.frequency.value = 3000;
-  env(fg, [[t0], [t0 + 0.05, 0.22], [t0 + 0.27, 0.25], [t0 + 0.32, 0.0001]]);
-  fz.connect(fh).connect(fg).connect(out); fz.start(t0);
-  const o = ctx.createOscillator(), og = ctx.createGain();
-  o.frequency.setValueAtTime(110, t1); o.frequency.exponentialRampToValueAtTime(40, t1 + 0.25);
-  env(og, [[t1], [t1 + 0.01, 0.9], [t1 + 0.35, 0.0001]]);
-  o.connect(og).connect(out); o.start(t1); o.stop(t1 + 0.4);
-  const ns = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
-  ns.buffer = noise(1.7); bp.type = 'bandpass'; bp.Q.value = 0.7;
-  bp.frequency.setValueAtTime(500, t1); bp.frequency.exponentialRampToValueAtTime(1400, t1 + 0.15); bp.frequency.exponentialRampToValueAtTime(600, t1 + 1.5);
-  env(ng, [[t1], [t1 + 0.04, 1], [t1 + 0.6, 0.35], [t1 + 1.6, 0.0001]]);
-  ns.connect(bp).connect(ng).connect(out); ns.start(t1);
-  const cb = ctx.createBuffer(1, Math.round(sr * 1.4), sr), cd = cb.getChannelData(0);
-  for (let k = 0; k < 70; k++) {
-    const i0 = Math.floor(Math.random() * cd.length * 0.9), a = (Math.random() * 0.8 + 0.2) * (1 - i0 / cd.length);
-    for (let i = 0; i < 120 && i0 + i < cd.length; i++) cd[i0 + i] += (Math.random() * 2 - 1) * a * Math.exp(-i / 25);
-  }
-  const cs = ctx.createBufferSource(), chp = ctx.createBiquadFilter(), cg = ctx.createGain();
-  cs.buffer = cb; chp.type = 'highpass'; chp.frequency.value = 1800; cg.gain.value = 0.5;
-  cs.connect(chp).connect(cg).connect(out); cs.start(t1 + 0.05);
-}
+const HOLD = 4;
+const TAU = Math.PI * 2;           // хүн эргүүлсний дараа өөрөө эргэхээ хэдэн сек түр зогсоох
 
 // ---------- Гал, оч, утааны бөөмс (галт жад) ----------
 // Хавтгай дөрвөлжин бүрийг камер руу эргүүлнэ (billboard). Бөөм бүрийн өнгө (instanceColor), тунгалаг байдал (aAlpha).
@@ -223,6 +112,7 @@ export class PropStand {
     this.cache = new Map();
     this.drag = null;
     this.key = null;
+    this.fx = [];          // үзүүлэх хөдөлгөөн, тайлбар (js/exhibits.js): { slot, busy, update(dt) → үргэлжлэх эсэх, dispose() }
   }
 
   load(cfg) {
@@ -248,7 +138,44 @@ export class PropStand {
     this.rigs.add(g);
     return g;
   }
-  removeRig(g) { this.rigs.delete(g); if (this.drag && g.userData.slots?.includes(this.drag.slot)) this.drag = null; g.removeFromParent(); }
+  removeRig(g) {
+    const slots = g.userData.slots || [];
+    for (const s of slots) cancelHeld(this, s);
+    for (const e of [...this.fx]) if (slots.includes(e.slot)) this.removeFx(e);
+    this.rigs.delete(g); if (this.drag && slots.includes(this.drag.slot)) this.drag = null; g.removeFromParent();
+  }
+
+  // ---------- Үзүүлэх хөдөлгөөн (js/exhibits.js) ----------
+  addFx(e) { this.fx.push(e); if (e.busy && e.slot) e.slot.busy = e; }
+  removeFx(e) {
+    const i = this.fx.indexOf(e); if (i >= 0) this.fx.splice(i, 1);
+    try { e.dispose?.(); } catch { /* */ }
+    if (e.slot?.busy === e) e.slot.busy = null;
+    if (e.slot?.caption === e) e.slot.caption = null;
+  }
+  // Тавцанг үзэгчид рүү (урд тал) эргүүлж dur сек барина
+  present(slot, dur) { slot.present = performance.now() / 1000 + dur; }
+  // Шороо, утаа (унах, хагарах): pos = тавцангийн орон зайд
+  dust(slot, pos, n) { slot.fx ||= new FireFX(slot.group); slot.fx.emit('smoke', pos, new THREE.Vector3(0, 1, 0), n); }
+  // Товших / Quest-ийн гох: материалын дуу (strike) + хэрэглээг үзүүлэх (DEMOS). Галт жад — шидэгдэнэ.
+  use(slot) {
+    const it = this.cfg?.items[slot?.item]; if (!it) return false;
+    if (it.fire) return this.launch(slot);
+    if (slot.away) return true;
+    const d = DEMOS[slot.item];
+    if (!d || d.strike !== false) this.strike(slot);
+    if (d && slot.model && !slot.busy) d.run(this, slot);
+    return true;
+  }
+  // Гартаа барих: parent = Quest-ийн удирдлага (mode 'hand') эсвэл камер (mode 'view', дэлгэц)
+  canHold(slot) { return !!slot?.model && !slot.away && !slot.busy && !this.cfg?.items[slot.item]?.fire; }
+  pickUp(slot, parent, mode) { return this.canHold(slot) && pickUp(this, slot, parent, mode); }
+  putBack(slot, then) { putBack(this, slot, { then }); }
+  dropHeld(slot) { dropHeld(this, slot); }
+  turnHeld(slot, dy, dp) { turnHeld(slot, dy, dp); }
+  zoomHeld(slot, f) { zoomHeld(slot, f); }
+  cancelHeld(slot) { cancelHeld(this, slot); }
+  fragile(slot) { return !!this.cfg?.items[slot?.item]?.fragile; }
 
   _pedestal(d) {
     const H = d.height ?? 0.85, R = d.radius ?? 0.24, it = this.cfg.items[d.item];
@@ -317,7 +244,7 @@ export class PropStand {
     const hits = raycaster.intersectObjects(this._slots().map((s) => s.hit), false);
     return hits[0]?.object.userData.slot || null;
   }
-  grab(slot) { this.drag = { slot }; slot.vel = 0; slot.hold = HOLD; }
+  grab(slot) { this.drag = { slot }; slot.vel = 0; slot.hold = HOLD; slot.present = 0; }
   turnBy(slot, da, dt = 1 / 60) {   // da: радиан; суллахад бага зэрэг үргэлжлэн эргэнэ
     slot.angle += da; slot.hold = HOLD;
     slot.vel = slot.vel * 0.6 + (da / Math.max(dt, 1 / 120)) * 0.4;
@@ -499,7 +426,9 @@ export class PropStand {
     }
     for (const s of this._slots()) {
       if (this.drag?.slot !== s) {
-        if (s.hold > 0) { s.hold -= dt; s.angle += s.vel * dt; s.vel *= Math.exp(-dt * 1.8); }
+        if (s.present > now) {   // үзүүлж байхад урд тал руугаа эргэнэ
+          const tgt = Math.round(s.angle / TAU) * TAU; s.angle += (tgt - s.angle) * (1 - Math.exp(-dt * 6)); s.vel = 0; s.hold = 1;
+        } else if (s.hold > 0) { s.hold -= dt; s.angle += s.vel * dt; s.vel *= Math.exp(-dt * 1.8); }
         else s.angle += AUTO_SPIN * dt;
       }
       s.turn.rotation.y = s.angle;
@@ -519,10 +448,13 @@ export class PropStand {
       const w = now - (s.wob ?? -9);   // цохисны дараах доргио (1.5 сек)
       s.bob.rotation.z = w < 1.5 ? 0.06 * Math.exp(-w * 3.5) * Math.sin(w * 30) : 0;
       s.bob.rotation.x = w < 1.5 ? 0.03 * Math.exp(-w * 3.5) * Math.sin(w * 23) : 0;
-      s.glowM.opacity = s.hl * (0.65 + 0.35 * Math.sin(now * 3));
-      s.ring.visible = s.hl > 0.02;
+      const fl = s.flash ? Math.max(0, 1 - (now - s.flash) / 1.2) : 0;   // хэлтэрхий нийлэхэд алтан цагираг гялсхийнэ
+      s.glowM.opacity = Math.max(s.hl * (0.65 + 0.35 * Math.sin(now * 3)), fl);
+      s.ring.visible = s.hl > 0.02 || fl > 0;
       this._label(s, s.hl > 0.5);
       if (s.model && (s.fx || s.carried || s.flights?.length || s.respawn != null)) this._lanceUpdate(s, dt);
+      if (s.held) updateHeld(this, s, dt);
     }
+    for (const e of [...this.fx]) { let alive = false; try { alive = e.update(dt); } catch (err) { console.warn(err); } if (!alive) this.removeFx(e); }
   }
 }

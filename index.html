@@ -75,6 +75,22 @@
   body.has-lesson #bottom { gap: 8px; }
   #ctrl .meta { font-size: .8rem; color: rgba(255,255,255,.85); background: rgba(0,0,0,.5); border-radius: 999px; padding: 4px 10px; }
   body.class-mode #ctrl button:not(#lMute) { display: none; }   /* ангийн горимд багш удирдана */
+
+  /* Үзмэрийн тайлбар (товшиход), гартаа барьж үзэх (удаан дарахад) — js/exhibits.js */
+  #exNote { max-width: min(560px, 100%); background: rgba(24,16,8,.86); border: 1px solid rgba(212,168,67,.8); border-radius: 14px;
+    padding: 10px 14px; font-size: .95rem; line-height: 1.45; text-align: left; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #exNote b { color: #ffcf7a; display: block; margin-bottom: 2px; }
+  #exNote[hidden] { display: none; }
+  #inspect { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 16px); z-index: 8; display: none;
+    justify-content: center; padding: 0 16px; pointer-events: none; }
+  #inspect.on { display: flex; }
+  #inspect .card { pointer-events: auto; max-width: 520px; width: 100%; background: rgba(24,16,8,.88); border: 1px solid rgba(212,168,67,.8);
+    border-radius: 16px; padding: 12px 14px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #inspect h3 { margin: 0 0 2px; color: #ffcf7a; font-size: 1.05rem; }
+  #inspect p { margin: 0 0 6px; font-size: .92rem; color: #eee; }
+  #inspect .tip { font-size: .8rem; color: rgba(255,255,255,.7); margin-bottom: 10px; }
+  #inspect .row button.btn { padding: 10px 16px; font-size: .92rem; }
+  body.inspecting #bottom, body.inspecting #exNote { display: none; }
 </style>
 </head>
 <body>
@@ -84,6 +100,7 @@
 <div id="top" class="ui">
   <div id="models"></div>
   <div id="hint" class="chip">Камерын зөвшөөрөл хүсэж байна…</div>
+  <div id="exNote" hidden></div>
 </div>
 <div id="bottom" class="ui">
   <div id="lessonHome" style="width:100%;display:flex;justify-content:center">
@@ -105,6 +122,12 @@
     <button id="joinBtn" class="btn ghost" hidden>👥 Ангид нэгдэх</button>
   </div>
 </div>
+
+<div id="inspect"><div class="card">
+  <h3 id="inTitle"></h3><p id="inNote"></p>
+  <div class="tip">Чирж эргүүлнэ · хоёр хуруугаар (хулганы дугуйгаар) томруулна</div>
+  <div class="row"><button id="inUse" class="btn">▶ Хэрэглээг үзэх</button><button id="inDrop" class="btn ghost">💥 Унагаах</button><button id="inBack" class="btn ghost">↩ Тавцанд буцаах</button></div>
+</div></div>
 
 <div id="panel"><div class="card" id="panelCard"></div></div>
 
@@ -130,10 +153,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Narrator } from './js/narrator.js';
 import { MapBoard } from './js/mapboard.js?v=10';
-import { PropStand } from './js/props.js?v=8';
+import { PropStand } from './js/props.js?v=9';
 import { EvidenceBoard } from './js/evidence.js?v=4';
 import { BgMusic } from './js/music.js?v=2';
-import { HMD, isHeadset } from './js/hmd.js?v=6';
+import { HMD, isHeadset } from './js/hmd.js?v=7';
 import { joinClass } from './js/classroom.js?v=3';
 
 const $ = (id) => document.getElementById(id);
@@ -194,7 +217,7 @@ const MODELS = {
   // Хичээл «Тан, Сүн улс» (lessons/tangsong.json): эхлээд Ли Юань, дараа нь самбарын нөгөө талаас Жао Куанжин ярина;
   // яригч солигдоход газрын зураг хуйлагдаж, Сүн улсын зураг задарна
   // Урд нь 3D ширээн газрын зураг (lesson.map.table), Жао Куанжины хажууд Сүн улсын нээлтүүд эргэдэг тавцан дээр (lesson.props, js/props.js)
-  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=20' },
+  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=21' },
   // Жао Куанжин (Сүн улсыг үндэслэгч): дүрийн хуудаснаас Hunyuan3D-2mv + зурагнаас текстур, гарын ястай; малгайн урт далавчийг Blender-т нэмсэн
   // hidden: дээд цэсэнд харагдахгүй (хичээлийн lesson.cast-д л ашиглана) — багшийн хүсэлтээр «Жао Куанжин» товчийг хассан (2026-12-10)
   zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=7', dist: 3.6, height: 1.85, look: 0.5, hidden: true },
@@ -417,6 +440,16 @@ async function syncCast() {
 const props = new PropStand(loader);
 props.getCtx = () => { if (!narrator._ctx) narrator._unlockAudio?.(); return narrator._ctx; };   // шаазан цохих, галт жадны дуу (хэрэглэгч дарсан үед)
 props.getCam = () => (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);   // галт жадны бөөмсийг камер руу эргүүлэх
+props.board = board;   // тэмээ ширээн дээрх газрын зургийн Торгоны замаар алхана
+// Үзмэрийн тайлбар (товшиход): дэлгэцэнд HTML-ээр (тод уншигдана); шилэнд false буцааж 3D самбар гаргуулна
+const exNote = document.getElementById('exNote'); let exNoteT = 0;
+props.showNote = (title, body, dur = 8) => {
+  if (renderer.xr.isPresenting) return false;
+  const b = document.createElement('b'); b.textContent = title;
+  exNote.replaceChildren(b, document.createTextNode(body)); exNote.hidden = false;
+  clearTimeout(exNoteT); exNoteT = setTimeout(() => { exNote.hidden = true; }, dur * 1000);
+  return true;
+};
 // Ярианы ард намуухан эртний хөгжим (lesson.music): яриа энэ төхөөрөмж дээр сонсогдож байх үед л (ангид бол багшийнхаас)
 const music = new BgMusic(() => narrator._ctx);
 // Үзмэрийн байрлал (Quest-ийн X-ээр тавьсан) хичээл тус бүрд хадгалагдана
@@ -613,9 +646,34 @@ centerBtn.onclick = () => {
 };
 
 // ---------------- Хуруугаар эргүүлэх / томруулах ----------------
-// Үзмэрийн эд зүйл (js/props.js) дээр дарж чирвэл тухайн эд зүйл эргэнэ, товшвол материалынх нь дуу гарч доргино (дуугүй бол нэг эргэнэ); бусад газар чирвэл тайз бүхэлдээ.
+// Үзмэрийн эд зүйл (js/props.js) дээр дарж чирвэл тухайн эд зүйл эргэнэ, товшвол хэрэглээг нь үзүүлнэ (js/exhibits.js),
+// удаан (0.45 сек) дарвал гартаа авч камерын өмнө томруулж үзнэ (чирэх = эргүүлэх, хоёр хуруу = томруулах); бусад газар чирвэл тайз бүхэлдээ.
 const pts = new Map();
-let lastX = 0, pinchD = 0, pinchS = 1, tap = null, propDrag = null;
+let lastX = 0, lastY = 0, pinchD = 0, pinchS = 1, tap = null, propDrag = null, pressT = 0, inspecting = null;
+const inspectEl = document.getElementById('inspect');
+function startInspect(slot) {
+  pressT = 0;
+  if (!propDrag || propDrag.slot !== slot || pts.size !== 1 || renderer.xr.isPresenting) return;
+  props.release(); propDrag = null; tap = null;
+  if (!props.pickUp(slot, camera, 'view')) return;
+  inspecting = slot;
+  const it = props.cfg.items[slot.item];
+  document.getElementById('inTitle').textContent = it.name || '';
+  document.getElementById('inNote').textContent = it.note || '';
+  document.getElementById('inDrop').hidden = !props.fragile(slot);
+  inspectEl.classList.add('on'); document.body.classList.add('inspecting');
+  if (navigator.userActivation?.isActive) navigator.vibrate?.(15);
+}
+function endInspect(action) {
+  const s = inspecting; if (!s) return;
+  inspecting = null; inspectEl.classList.remove('on'); document.body.classList.remove('inspecting');
+  if (action === 'drop') props.dropHeld(s);
+  else if (action === 'use') props.putBack(s, () => props.use(s));
+  else props.putBack(s);
+}
+document.getElementById('inBack').onclick = () => endInspect('back');
+document.getElementById('inUse').onclick = () => endInspect('use');
+document.getElementById('inDrop').onclick = () => endInspect('drop');
 const canvas = renderer.domElement;
 const pickRay = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pickProp(e) {
@@ -626,11 +684,20 @@ function pickProp(e) {
   return props.pick(pickRay);
 }
 canvas.addEventListener('pointerdown', (e) => {
-  canvas.setPointerCapture(e.pointerId);
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* ?debug-ийн туршилтын (synthetic) товшилт */ }
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   tap = pts.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
-  if (pts.size === 1) { lastX = e.clientX; const s = pickProp(e); if (s) { propDrag = { slot: s, x: e.clientX, t: performance.now() }; props.grab(s); } }
+  if (inspecting) {   // гартаа барьж үзэж байхад
+    lastX = e.clientX; lastY = e.clientY;
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); }
+    return;
+  }
+  if (pts.size === 1) {
+    lastX = e.clientX; const s = pickProp(e);
+    if (s) { propDrag = { slot: s, x: e.clientX, t: performance.now() }; props.grab(s); clearTimeout(pressT); pressT = setTimeout(() => startInspect(s), 450); }
+  }
   if (pts.size === 2) {
+    clearTimeout(pressT);
     if (propDrag) { props.release(); propDrag = null; }
     const [a, b] = [...pts.values()]; pinchD = Math.hypot(a.x - b.x, a.y - b.y); pinchS = spin.scale.x;
   }
@@ -639,6 +706,12 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (!pts.has(e.pointerId)) return;
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (inspecting) {
+    if (pts.size === 1) { props.turnHeld(inspecting, (e.clientX - lastX) * 0.01, (e.clientY - lastY) * 0.01); lastX = e.clientX; lastY = e.clientY; }
+    else if (pts.size === 2 && pinchD > 0) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); props.zoomHeld(inspecting, d / pinchD); pinchD = d; }
+    return;
+  }
+  if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 8) clearTimeout(pressT);   // чирж эхэлбэл удаан дарах биш
   if (propDrag && pts.size === 1) {
     const now = performance.now();
     props.turnBy(propDrag.slot, (e.clientX - propDrag.x) * 0.014, (now - propDrag.t) / 1000);
@@ -651,18 +724,21 @@ canvas.addEventListener('pointermove', (e) => {
 });
 const up = (e) => { pts.delete(e.pointerId); if (pts.size === 1) lastX = [...pts.values()][0].x; };
 canvas.addEventListener('pointerup', (e) => {
-  // Богино дарах (чирээгүй): хичээлтэй дүр бол ярих/зогсох, бусад нь дахин даллана
+  clearTimeout(pressT);
+  if (inspecting) { tap = null; up(e); return; }
+  // Богино дарах (чирээгүй): үзмэр бол хэрэглээг нь үзүүлнэ; хичээлтэй дүр бол ярих/зогсох, бусад нь дахин даллана
   if (tap && pts.size === 1 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10 && performance.now() - tap.t < 400) {
-    if (propDrag) { if (!props.strike(propDrag.slot)) props.spin(propDrag.slot); }   // дуутай: цохих дуу, дуугүй: эргэнэ
+    if (propDrag) { if (!props.use(propDrag.slot)) props.spin(propDrag.slot); }
     else if (MODELS[current].lesson) { if (!ROOM) narrator.toggle(); } else camInst?.play(0);
   }
   if (propDrag) { props.release(); propDrag = null; }
   tap = null;
   up(e);
 });
-canvas.addEventListener('pointercancel', (e) => { if (propDrag) { props.release(); propDrag = null; } up(e); });
+canvas.addEventListener('pointercancel', (e) => { clearTimeout(pressT); if (propDrag) { props.release(); propDrag = null; } up(e); });
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
+  if (inspecting) { props.zoomHeld(inspecting, Math.exp(-e.deltaY * 0.001)); return; }
   spin.scale.setScalar(THREE.MathUtils.clamp(spin.scale.x * Math.exp(-e.deltaY * 0.001), 0.25, 5));
 }, { passive: false });
 
@@ -716,7 +792,7 @@ if (isMobile) {
 } else {
   document.body.classList.add('nocam');
   centerBtn.hidden = false;
-  setHint('Компьютер дээр 3D горимоор харагдаж байна');
+  setHint('Компьютер дээр 3D горимоор. Үзмэр дээр дарвал хэрэглээг нь үзүүлнэ, удаан дарвал гартаа авч үзнэ.');
   // QR: компьютер дээрх локал серверийн (localhost, 192.168…) хаягийг утас нээж чадахгүй, мөн камер/AR зөвхөн HTTPS-д
   // ажилладаг тул ийм үед нийтийн (GitHub Pages) хаягийг ижил параметртэй нь өгнө
   const shareUrl = publicUrl('./' + location.search);

@@ -94,6 +94,15 @@
       <li>Бүгд «байрлал тохируулсан» болмогц <b>▶ Эхлүүлэх</b> дарна. Шилнүүд дуугүй, дуу энэ төхөөрөмжөөс гарна.</li>
     </ol>
   </section>
+
+  <section class="card">
+    <h2>Үзмэртэй ажиллах (сурагчдад зааж өгөх)</h2>
+    <ul>
+      <li><b>Хэрэглээг үзэх:</b> Quest-д үзмэр рүү зааж <b>гох</b>, утас/компьютерт <b>товших</b>. Жишээ нь хөдөлгөөнт үсэг хуудас хэвлэнэ, морь шогшино, тэмээ Торгоны замаар явна, судар задарна, зоос утсанд сүвлэгдэнэ.</li>
+      <li><b>Гартаа барих:</b> Quest-д <b>хажуу (барих) товч</b>, утас/компьютерт үзмэр дээр <b>удаан дарна</b>. Эргүүлж, ойртуулж үзнэ.</li>
+      <li><b>Унагаах:</b> Quest-д барьсан гараа хол суллахад үзмэр унана. Утсанд «💥 Унагаах» товч бий. Шаазан, ваар, морь, тэмээ хагарч, хэдэн секундийн дараа дахин нийлж тавцан дээрээ буцна. Бусад нь тавцан руугаа буцаж очно.</li>
+    </ul>
+  </section>
 </main>
 
 <script type="module">
@@ -103,7 +112,7 @@ import { BgMusic } from './js/music.js?v=2';
 
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
-const LESSON = q.get('lesson') || 'lessons/tangsong.json?v=20';   // index.html-ийн MODELS.liyuananim.lesson-той ижил байх ёстой (бичлэгийн цаг)
+const LESSON = q.get('lesson') || 'lessons/tangsong.json?v=21';   // index.html-ийн MODELS.liyuananim.lesson-той ижил байх ёстой (бичлэгийн цаг)
 const MODEL = q.get('m') || 'liyuananim';
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };

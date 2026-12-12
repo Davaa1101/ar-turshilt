@@ -471,7 +471,7 @@
         "model": "models/props/celadon.glb",
         "name": "Гангар шаазан",
         "note": "Ногоон паалантай, цохиход тод дуугардаг",
-        "sound": "porcelain"
+        "sound": "porcelain", "fragile": true
       },
       "kaiyuan": {
         "model": "models/props/kaiyuan.glb",
@@ -489,19 +489,19 @@
         "model": "models/props/sancai.glb",
         "name": "Гурван өнгийн ваар",
         "note": "Шар, ногоон, цагаан паалантай Тан улсын шавар сав",
-        "sound": "pottery"
+        "sound": "pottery", "fragile": true
       },
       "horse": {
         "model": "models/props/tang_horse.glb",
         "name": "Тан улсын морь",
         "note": "Гурван өнгийн паалантай булшны баримал (VIII зуун)",
-        "sound": "pottery", "pitch": 0.74
+        "sound": "pottery", "pitch": 0.74, "fragile": true, "front": -1, "shards": 22
       },
       "camel": {
         "model": "models/props/tang_camel.glb",
         "name": "Торгоны замын тэмээ",
         "note": "Ачаатай хоёр бөхт тэмээ, гурван өнгийн баримал",
-        "sound": "pottery", "pitch": 0.66
+        "sound": "pottery", "pitch": 0.66, "fragile": true, "front": -1, "shards": 22
       }
     }
   },
