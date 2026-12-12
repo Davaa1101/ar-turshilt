@@ -89,7 +89,7 @@
   <section class="card">
     <h2>Бэлтгэл (нэг удаа)</h2>
     <ol>
-      <li>Шалан дээр скочоор хоёр загалмай наана: <b>A</b> — Ли Юань зогсох цэг, <b>B</b> — A-аас 2 м <b>баруун</b> тийш (сурагчдаас харахад). Газрын зургийн самбар A, B хоёрын хооронд, ард нь гарна.</li>
+      <li>Шалан дээр скочоор хоёр загалмай наана: <b>A</b> — Ли Юань зогсох цэг, <b>B</b> — A-аас 2 м <b>баруун</b> тийш (сурагчдаас харахад). Газрын зургийн самбар A, B хоёрын хооронд, ард нь гарна. A-гийн <b>зүүн</b> талд ~2.3 м (Тан улсын үзмэр), A-аас баруун тийш ~5.6 м хүртэл (Жао Куанжин, Сүн улсын үзмэр) чөлөөтэй зай хэрэгтэй.</li>
       <li>Шил бүр дээр дээрх хаягийг нээж <b>«🥽 Шилээр үзэх»</b> дарна. Удирдлагаараа A тэмдэг рүү чиглүүлж гохоо, дараа нь B рүү чиглүүлж гохоо дарна. Энэ байрлал шилэнд хадгалагдана.</li>
       <li>Бүгд «байрлал тохируулсан» болмогц <b>▶ Эхлүүлэх</b> дарна. Шилнүүд дуугүй, дуу энэ төхөөрөмжөөс гарна.</li>
     </ol>
@@ -103,7 +103,7 @@ import { BgMusic } from './js/music.js?v=2';
 
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
-const LESSON = q.get('lesson') || 'lessons/tangsong.json?v=18';   // index.html-ийн MODELS.liyuananim.lesson-той ижил байх ёстой (бичлэгийн цаг)
+const LESSON = q.get('lesson') || 'lessons/tangsong.json?v=19';   // index.html-ийн MODELS.liyuananim.lesson-той ижил байх ёстой (бичлэгийн цаг)
 const MODEL = q.get('m') || 'liyuananim';
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
