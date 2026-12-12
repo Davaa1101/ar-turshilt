@@ -4,7 +4,10 @@
 //
 // lesson.props = { display: [{ item, x, z, height, radius }], items: { key: { model, name, note, scale } } }
 // segment.props = ["", "compass", ...]   өгүүлбэр бүрт тодруулах эд зүйл (хоосон = юу ч үгүй), эсвэл нэг түлхүүр
-// items[key].sound = "porcelain" | "pottery" | "bronze" — гохоо дарах / товшиход цохих дуу гарч, эд зүйл бага зэрэг доргино (strike)
+// items[key].sound = "porcelain" | "pottery" | "bronze" | "clatter" | "note" | "scroll" | "compass" — гохоо дарах / товшиход
+//   материалынх нь дуу гарч, эд зүйл бага зэрэг доргино (strike). items[key].pitch = дууны өндрийг үржүүлэх (том баримал = нам).
+// items[key].needle = { node, pivot } — луужингийн шанага: тавцан эргэхэд ч бариул нь үргэлж өмнө зүг (+Z, үзэгчид рүү) заана;
+//   товшиход шанага эргэлдэж, дахин өмнө зүгт тогтоно.
 import * as THREE from 'three';
 
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -19,9 +22,11 @@ const SOUNDS = {
   pottery: { f0: 410, gain: 0.2, click: 900, parts: [[1, 1, 0.32], [2.08, 0.5, 0.2], [3.86, 0.25, 0.12], [5.9, 0.1, 0.07]] },
   // хүрэл зоос: тод, удаан дуугарах «дин»
   bronze: { f0: 1650, gain: 0.12, click: 3500, parts: [[1, 1, 1.9], [1.006, 0.6, 1.7], [2.76, 0.5, 1.1], [5.4, 0.25, 0.6], [8.93, 0.12, 0.35]] },
+  // хөдөлгөөнт үсгийн нэг шатаасан шавар үсэг: жижиг, хатуу «тик»
+  claybit: { f0: 1900, gain: 0.24, click: 2600, parts: [[1, 1, 0.06], [2.43, 0.5, 0.035], [4.1, 0.25, 0.02]] },
 };
-function strikeSound(ctx, P, vel = 1) {
-  const t = ctx.currentTime + 0.005, f0 = P.f0 * (1 + (Math.random() - 0.5) * 0.03);
+function strikeSound(ctx, P, vel = 1, delay = 0, fs = 1) {
+  const t = ctx.currentTime + 0.005 + delay, f0 = P.f0 * fs * (1 + (Math.random() - 0.5) * 0.03);
   const out = ctx.createGain(); out.gain.value = P.gain * vel; out.connect(ctx.destination);   // ~ярианы түвшин
   P.parts.forEach(([r, a, d]) => {
     const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f0 * r;
@@ -30,9 +35,68 @@ function strikeSound(ctx, P, vel = 1) {
   });
   const n = ctx.createBufferSource(), b = ctx.createBuffer(1, Math.round(ctx.sampleRate * 0.03), ctx.sampleRate), d = b.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3;
-  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = P.click;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = P.click * fs;
   const ng = ctx.createGain(); ng.gain.value = 0.45;
   n.buffer = b; n.connect(hp).connect(ng).connect(out); n.start(t);
+}
+const whiteNoise = (ctx, dur) => {
+  const b = ctx.createBuffer(1, Math.round(ctx.sampleRate * dur), ctx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return b;
+};
+
+// Хөдөлгөөнт үсэг: төмөр хүрээн доторх шавар үсгүүд шажигнана (ойрхон, улам сийрэгжих 9 «тик»)
+function clatterSound(ctx, fs = 1) {
+  let d = 0;
+  for (let k = 0; k < 9; k++) {
+    strikeSound(ctx, SOUNDS.claybit, (0.5 + Math.random() * 0.5) * 0.86 ** k, d, fs * (0.75 + Math.random() * 0.6));
+    d += (0.018 + Math.random() * 0.045) * (1 + k * 0.15);
+  }
+}
+
+// Цаас: богино шаржигнах хэсгүүд + зөөлөн шуугиан, зурвас шүүлтүүрээр. note = цаасан мөнгө (хурц «шарх»), scroll = судар (зөөлөн)
+const PAPER = {
+  note: { dur: 0.34, bursts: 20, band: 3600, q: 0.75, gain: 0.5, snap: 0.55 },
+  scroll: { dur: 0.62, bursts: 30, band: 2300, q: 0.6, gain: 0.5, snap: 0 },
+};
+function paperSound(ctx, P, fs = 1) {
+  const sr = ctx.sampleRate, t = ctx.currentTime + 0.005, n = Math.round(sr * P.dur);
+  const b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * 0.14 * Math.exp(-4 * i / n);   // зөөлөн шуугиан
+  for (let k = 0; k < P.bursts; k++) {   // шаржигнах: эхэндээ шигүү
+    const i0 = Math.floor(n * 0.85 * Math.random() ** 1.6), len = Math.floor(sr * (0.004 + Math.random() * 0.02)), a = 0.3 + Math.random() * 0.7;
+    for (let i = 0; i < len && i0 + i < n; i++) d[i0 + i] += (Math.random() * 2 - 1) * a * Math.sin(Math.PI * i / len);
+  }
+  for (let i = 0; i < sr * 0.006 && P.snap; i++) d[i] += (Math.random() * 2 - 1) * P.snap * (1 - i / (sr * 0.006));   // мөнгө тэнийлгэх «шарх»
+  const src = ctx.createBufferSource(); src.buffer = b;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 700;
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = P.band * fs; bp.Q.value = P.q;
+  const g = ctx.createGain(); g.gain.value = P.gain;
+  src.connect(hp).connect(bp).connect(g).connect(ctx.destination); src.start(t);
+}
+
+// Луужин: чулуун шанага хүрэл тавгийг «тинг» тогшоод, тавган дээр эргэлдэх шуугиан (эргэлт удааширна)
+function compassSound(ctx) {
+  strikeSound(ctx, SOUNDS.bronze, 0.5, 0, 0.55);
+  const t = ctx.currentTime + 0.02, dur = 1.9;
+  const src = ctx.createBufferSource(); src.buffer = whiteNoise(ctx, dur + 0.1);
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 1.2;
+  const am = ctx.createGain(); am.gain.value = 0.5;   // 0.5 ± 0.5: шанагын эргэлтээр савлана
+  const lfo = ctx.createOscillator(), lg = ctx.createGain(); lg.gain.value = 0.5;
+  lfo.frequency.setValueAtTime(5, t); lfo.frequency.exponentialRampToValueAtTime(0.7, t + dur);
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(0.5, t + 0.05); env.gain.exponentialRampToValueAtTime(0.16, t + 1.2); env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  lfo.connect(lg).connect(am.gain);
+  src.connect(bp).connect(am).connect(env).connect(ctx.destination);
+  src.start(t); lfo.start(t); lfo.stop(t + dur + 0.05);
+}
+
+// items[key].sound → дуу. fs = items[key].pitch
+export function playSound(ctx, kind, fs = 1) {
+  if (kind === 'clatter') clatterSound(ctx, fs);
+  else if (PAPER[kind]) paperSound(ctx, PAPER[kind], fs);
+  else if (kind === 'compass') compassSound(ctx);
+  else if (SOUNDS[kind]) strikeSound(ctx, SOUNDS[kind], 1, 0, fs);
 }
 
 // Галт жад буудах дуу: гал хамхуул шаржигнах (0.3 сек) → дарь асах нам «пүү» → гал цацрах шуугиан (1.5 сек) + оч шаржигнах
@@ -221,6 +285,13 @@ export class PropStand {
     this._label(slot, false);
     this._model(d.item).then((scene) => {
       const o = scene.clone(true); o.scale.setScalar((it.scale ?? 1) * (d.scale ?? 1)); kick.add(o); slot.model = o;
+      const nd = it.needle && o.getObjectByName(it.needle.node);
+      if (nd) {   // шанагыг хонхор ёроолынх нь цэгийг тойруулан эргэдэг болгоно
+        const [px, , pz] = it.needle.pivot || [0, 0, 0], pv = new THREE.Group();
+        pv.position.set(nd.position.x + px, nd.position.y, nd.position.z + pz);
+        nd.parent.add(pv); pv.add(nd); nd.position.set(-px, 0, -pz);
+        slot.needle = { obj: pv, dev: 0, vel: 0 };
+      }
     }).catch(() => {});
     return slot;
   }
@@ -259,9 +330,10 @@ export class PropStand {
     if (it?.fire) return this.launch(slot);   // галт жад: товшиход шидэгдэнэ
     if (!it?.sound) return false;
     slot.wob = performance.now() / 1000;
+    if (slot.needle) slot.needle.vel += (Math.random() < 0.5 ? -1 : 1) * (14 + Math.random() * 3);   // шанага ~2 эргэнэ
     try {
       const ctx = this.getCtx?.();
-      if (ctx) { if (ctx.state === 'suspended') ctx.resume?.().catch?.(() => {}); if (SOUNDS[it.sound]) strikeSound(ctx, SOUNDS[it.sound]); }
+      if (ctx) { if (ctx.state === 'suspended') ctx.resume?.().catch?.(() => {}); playSound(ctx, it.sound, it.pitch ?? 1); }
     } catch { /* Web Audio байхгүй */ }
     return true;
   }
@@ -431,6 +503,14 @@ export class PropStand {
         else s.angle += AUTO_SPIN * dt;
       }
       s.turn.rotation.y = s.angle;
+      if (s.needle) {   // луужингийн шанага: тавцангийн эргэлтийг нөхөж өмнө зүгт; цохисны дараа эргэлдээд соронзоор буцна
+        const n = s.needle, h = Math.min(dt, 0.05);
+        if (n.vel || n.dev) {
+          n.vel += (-10 * Math.sin(n.dev) - (0.9 + 5 / (1 + n.vel * n.vel)) * n.vel) * h; n.dev += n.vel * h;
+          if (Math.abs(n.vel) < 0.01 && Math.abs(Math.sin(n.dev)) < 0.005) n.vel = n.dev = 0;
+        }
+        n.obj.rotation.y = n.dev - s.angle;
+      }
       const want = keys.includes(s.item) ? 1 : 0;
       s.hl += (want - s.hl) * (1 - Math.exp(-dt / 0.25));
       const b = now - s.bounce;   // дурдагдмагц үсрэх (0.9 сек)

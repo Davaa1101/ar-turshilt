@@ -8,7 +8,7 @@
 // Удирдлага: баруун A — ярих/зогсох, B — дараах, зүүн бариулын товч (thumbstick дарах) — өмнөх, Y — дахин тохируулах,
 // X — үзмэрийн 5 эд зүйлийг (js/props.js) нэг нэгээр нь байрлуулах: дүрүүдийг A, B-ээр тавьсантай адил шалан дээр зааж
 // гохоо дарна; дуусмагц хадгалж, ангийн горимд бүх төхөөрөмжид илгээнэ (onPropsPlaced). Ангийн горимд зөвхөн X, Y.
-// Гангар шаазан руу зааж гохоо дарвал шаазан цохих дуу гарна (props.strike).
+// Үзмэр рүү зааж гохоо дарвал материалынх нь дуу гарна (props.strike): шаазан, хүрэл зоос, шавар, цаас, луужин ...
 // Үзмэрийн эд зүйл (js/props.js) рүү зааход туяа гарна; гохоо дарсаар гараа хажуу тийш хөдөлгөвөл эд зүйл эргэнэ.
 import * as THREE from 'three';
 
@@ -154,7 +154,7 @@ export class HMD {
     const ctr = new THREE.Vector3().setFromMatrixPosition(slot.group.matrixWorld);
     this.grab = { c, slot, ctr, y: hit.point.y, last: Math.atan2(hit.point.x - ctr.x, hit.point.z - ctr.z), t: performance.now() };
     this.props.grab(slot);
-    this.props.strike(slot);   // гангар шаазан: шилний чанга яригчаас цохих дуу (дуутай эд зүйлд)
+    this.props.strike(slot);   // шилний чанга яригчаас тухайн эд зүйлийн дуу (шаазан «дин», цаас шаржигнах, луужин эргэлдэх)
   }
   _grabEnd(c) {
     if (this.carry?.c === c) { this.props.throwCarried(this.carry.slot); this.carry = null; return; }   // галт жад шидэх
