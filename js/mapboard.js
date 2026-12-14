@@ -170,6 +170,23 @@ export class MapBoard {
   }
   removeRig(g) { (g.userData.parts || [g]).forEach((p) => this.rigs.delete(p)); g.removeFromParent(); }
 
+  // Шалан дээрх том газрын зураг (AR: Quest шил, утас): ширээг width м өргөн болтол томруулж, хавтанг шалны түвшинд
+  // буулгана — сум, хотын тэмдэг, нэрс, товгор бүгд хамт томорно. Хөл, хөндлөвч, зузаан хавтан нуугдаж, лакан хүрээ нь
+  // шалан дээрх хашлага болно. Зургийн арын ирмэг дүрүүдээс back м урагш (сурагчид руу). Сурагчид зураг дотор алхаж үзнэ.
+  setFloor(rig, on, { width = 4, back = 0.3 } = {}) {
+    const t = this.table; if (!t) return;
+    for (const g of rig?.userData?.parts || []) {
+      if (g.userData.kind !== 'table') continue;
+      const S = on ? clamp(width, 2, 8) / t.width : 1;
+      g.scale.setScalar(S);
+      g.position.set(t.x, on ? 0.012 - S * t.height : 0, on ? back + t.depth * S / 2 : t.z);
+      g.userData.top.rotation.x = on ? 0 : THREE.MathUtils.degToRad(t.tilt);
+      g.children.forEach((c) => { if (c.isMesh) c.visible = !on; });   // хөл, хөндлөвч
+      g.userData.top.children.forEach((c) => { if (c.userData.slab) c.visible = !on; });
+      g.userData.floor = on;
+    }
+  }
+
   // Ширээ: улаан лакан хөл, модон хавтан (үзэгчид рүү хазайсан), хүрээтэй; дээр нь товгор газрын зураг ба өнхрөх мод
   _createTable() {
     const t = this.table, tilt = THREE.MathUtils.degToRad(t.tilt), D = t.depth, W = t.width;
@@ -182,7 +199,7 @@ export class MapBoard {
     // хавтан: эх цэг = урд ирмэг (өндөр t.height), арагшаа -Z, хазайлтаар арын ирмэг дээш өргөгдөнө
     const top = new THREE.Group(); top.position.set(0, t.height, Dh / 2); top.rotation.x = tilt; g.add(top);
     const mk = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; return o; };
-    top.add(mk(new THREE.BoxGeometry(W, 0.05, D), wood, 0, -0.025, -D / 2));
+    const slab = mk(new THREE.BoxGeometry(W, 0.05, D), wood, 0, -0.025, -D / 2); slab.userData.slab = true; top.add(slab);
     top.add(mk(new THREE.BoxGeometry(W - 0.06, 0.004, D - 0.06), sea, 0, 0.001, -D / 2));   // зургийн доорх даавуу
     for (const s of [-1, 1]) {   // хүрээ (ирмэгийн лакан хашлага), булангийн алтан тэмдэг
       top.add(mk(new THREE.BoxGeometry(W, 0.03, 0.035), lac, 0, 0.015, s > 0 ? -0.0175 : -D + 0.0175));

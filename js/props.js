@@ -10,7 +10,7 @@
 //   товшиход шанага эргэлдэж, дахин өмнө зүгт тогтоно.
 import * as THREE from 'three';
 import { playSound, fireSound } from './sounds.js?v=2';
-import { DEMOS, pickUp, putBack, dropHeld, turnHeld, zoomHeld, cancelHeld, updateHeld } from './exhibits.js?v=1';
+import { DEMOS, pickUp, putBack, dropHeld, turnHeld, zoomHeld, cancelHeld, updateHeld } from './exhibits.js?v=2';
 
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const AUTO_SPIN = 0.35;   // рад/сек
@@ -257,7 +257,6 @@ export class PropStand {
     if (it?.fire) return this.launch(slot);   // галт жад: товшиход шидэгдэнэ
     if (!it?.sound) return false;
     slot.wob = performance.now() / 1000;
-    if (slot.needle) slot.needle.vel += (Math.random() < 0.5 ? -1 : 1) * (14 + Math.random() * 3);   // шанага ~2 эргэнэ
     try {
       const ctx = this.getCtx?.();
       if (ctx) { if (ctx.state === 'suspended') ctx.resume?.().catch?.(() => {}); playSound(ctx, it.sound, it.pitch ?? 1); }

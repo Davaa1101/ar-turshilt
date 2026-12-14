@@ -120,6 +120,7 @@
     <button id="centerBtn" class="btn ghost" hidden aria-label="Голлуулах">⌖ Голлуулах</button>
     <a id="markerLink" class="btn ghost" href="marker.html" hidden style="text-decoration:none">🖼 Зураг таних</a>
     <button id="joinBtn" class="btn ghost" hidden>👥 Ангид нэгдэх</button>
+    <button id="mapBtn" class="btn ghost" hidden>🗺 Газрын зураг: ширээн дээр</button>
   </div>
 </div>
 
@@ -152,11 +153,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Narrator } from './js/narrator.js';
-import { MapBoard } from './js/mapboard.js?v=10';
-import { PropStand } from './js/props.js?v=9';
+import { MapBoard } from './js/mapboard.js?v=11';
+import { PropStand } from './js/props.js?v=10';
 import { EvidenceBoard } from './js/evidence.js?v=4';
 import { BgMusic } from './js/music.js?v=2';
-import { HMD, isHeadset } from './js/hmd.js?v=7';
+import { HMD, isHeadset } from './js/hmd.js?v=8';
 import { joinClass } from './js/classroom.js?v=3';
 
 const $ = (id) => document.getElementById(id);
@@ -360,6 +361,9 @@ function showJoin() {
 }
 $('joinBtn').onclick = () => (ROOM ? leaveRoom() : showJoin());
 $('joinBtn').hidden = !MODELS[current]?.lesson;   // хичээлтэй хуудсанд л
+// «🗺»: ганцаараа шилээр үзэхэд газрын зургийг шалан дээр ↔ ширээн дээр (дарах бүрт: ширээ → шал 4 м → шал 5 м → ширээ)
+$('mapBtn').hidden = !MODELS[current]?.lesson || !!ROOM || !isHeadset();
+$('mapBtn').onclick = () => { if (!mapMode.floor) setMapMode(true, 4); else if (mapMode.width < 5) setMapMode(true, 5); else setMapMode(false); };
 if (ROOM) {
   try { localStorage.setItem(LAST_ROOM_KEY, ROOM); } catch { /* хувийн цонх */ }
   $('joinBtn').textContent = `👥 Анги: ${ROOM} ✕`; $('joinBtn').title = 'Ангиас гарах';
@@ -370,6 +374,7 @@ if (ROOM) {
       if (!narrator.lesson?.audio) return;
       narrator.setQuiet(!m.sound);
       narrator.syncTo(m.t + (m.playing ? (m.lat ?? 0.08) : 0), !!m.playing);   // сүлжээний саатлыг нөхнө (шууд ~0.08 сек, сервер: ping-ээр хэмжсэн)
+      if (m.map) setMapMode(m.map === 'floor', m.mapW);   // багш газрын зургийг шалан дээр / ширээн дээр тавина
     },
     onCommand: (m) => {
       if (m.type === 'recalibrate') hmd?.recalibrate();
@@ -401,6 +406,29 @@ async function setupLesson(id) {
 const board = new MapBoard();
 let camRig = null;
 const xrRigs = [];
+// Газрын зураг шалан дээр (зөвхөн AR — Quest шил, утас): ширээг томруулж шалан дээр дэлгэнэ, сурагчид дотор нь алхаж үзнэ
+// (js/mapboard.js setFloor). Ангийн горимд багшийн хуудас удирдана (state.map, state.mapW), ганцаараа бол «🗺» товч
+// эсвэл ?map=floor&mapw=4. Компьютерийн 3D харагдацад ширээ хэвээр.
+const MAP_KEY = 'ar-turshilt-map';
+let mapMode = (() => {
+  const q = new URLSearchParams(location.search);
+  if (q.get('map')) return { floor: q.get('map') === 'floor', width: +q.get('mapw') || 4 };
+  try { const m = JSON.parse(localStorage.getItem(MAP_KEY)); if (m && typeof m.floor === 'boolean') return m; } catch { /* */ }
+  return { floor: false, width: 4 };
+})();
+function setMapMode(floor, width = mapMode.width) {
+  width = Math.min(6, Math.max(2.5, +width || 4));
+  if (floor === mapMode.floor && width === mapMode.width) return;
+  mapMode = { floor, width };
+  try { localStorage.setItem(MAP_KEY, JSON.stringify(mapMode)); } catch { /* хувийн цонх */ }
+  xrRigs.forEach((r) => board.setFloor(r, floor, { width }));
+  updateMapBtn();
+}
+function updateMapBtn() {
+  const b = document.getElementById('mapBtn'); if (!b) return;
+  b.textContent = mapMode.floor ? `🗺 Газрын зураг: шалан дээр (${mapMode.width} м)` : '🗺 Газрын зураг: ширээн дээр';
+}
+updateMapBtn();
 const boardCfg = () => (MODELS[current].lesson && narrator.lesson?.__url === MODELS[current].lesson ? narrator.lesson.map : null);
 // Дүр самбарын зах (зүүн) талд зогсоно; stageG-ийг (дүр + самбар) бүхэлд нь голлуулж, хуруугаар эргүүлэхэд голоороо эргэнэ
 const stageG = new THREE.Group();
@@ -849,6 +877,7 @@ async function buildStage(center) {
   if (camRig) {
     const st = stageInfo(), r = board.createRig();
     group.add(r); xrRigs.push(r);
+    if (mapMode.floor) board.setFloor(r, true, { width: mapMode.width });
     if (center) group.position.x = -st.cx;
     inst.obj.rotation.y = st.yaw;
     inst.speaker = narrator.lesson?.speaker;
@@ -874,7 +903,7 @@ function clearXR() {
 
 // ---------------- Meta Quest шил (js/hmd.js) ----------------
 hmd = new HMD({
-  renderer, scene, camera, narrator, board, props, classMode: !!ROOM,
+  renderer, scene, camera, narrator, board, props, classMode: !!ROOM, getFloor: () => mapMode.floor,
   buildStage: () => buildStage(false),
   onCalibrated: (ok) => { hmdCalibrated = ok; sendStatus(); },
   onPropsPlaced: (layout) => { saveLayout(layout); classLink?.send({ type: 'props', layout }); },   // X-ээр байрлуулсан үзмэр

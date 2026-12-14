@@ -1,13 +1,12 @@
 // Үзмэрийг амьд болгох (js/props.js-ийн PropStand дуудна; stand = PropStand, slot = нэг тавцан):
 //  1) Хэрэглээг үзүүлэх (дэлгэц дээр товших / Quest-ийн гох): эд зүйл бүр хэрэглэгддэг байсан ажлаа хийнэ.
-//     луужин — шанага эргэлдээд өмнө зүгт тогтоно; хөдөлгөөнт үсэг — бэх түрхэж, цаас дарж хуудас хэвлэнэ;
-//     цаасан мөнгө — хүнд төмөр зоосны боодол овоорно; Кайюань зоос — 1000 зоосыг утсанд сүвлэнэ;
-//     Алмазан судар — 5 м ороомог тайзны дээгүүр задарна; морь — шогшиж янцгаана; тэмээ — Торгоны замаар явна;
-//     шаазан — дууны долгион; гурван өнгийн ваар — таг нь үсэрнэ. Тайлбар нь дэлгэцэнд (HTML) эсвэл шилэнд 3D самбараар.
+//     хөдөлгөөнт үсэг — бэх түрхэж, цаас дарж хуудас хэвлэнэ; Кайюань зоос — 1000 зоосыг утсанд сүвлэнэ;
+//     Алмазан судар — 5 м ороомог тайзны дээгүүр задарна; шаазан — дууны долгион; гурван өнгийн ваар — таг нь өргөгдөж
+//     доторх будаа харагдана. Луужин, цаасан мөнгө, морь, тэмээ — зөвхөн тайлбар (багшийн хүсэлтээр хөдөлгөөнгүй). Тайлбар нь дэлгэцэнд (HTML) эсвэл шилэнд 3D самбараар.
 //  2) Гартаа барьж үзэх: Quest — хажуу (барих) товч; дэлгэц — эд зүйл дээр удаан дарна (index.html).
 //  3) Унагаах: items[key].fragile бол шалан дээр хагарч хэлтэрхий болоод, дараа нь нийлж тавцан дээрээ буцна.
 import * as THREE from 'three';
-import { SOUNDS, playSound, neighSound, clopSound, thudSound, shatterSound, mendSound, rollSound, pressSound, coinTick } from './sounds.js?v=2';
+import { SOUNDS, playSound, thudSound, shatterSound, mendSound, rollSound, pressSound, coinTick } from './sounds.js?v=2';
 
 const TAU = Math.PI * 2;
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
@@ -86,10 +85,12 @@ function coinGeo() {   // дөрвөлжин нүхтэй зоос: радиус
 const ONE = new THREE.Vector3(1, 1, 1), Z = new THREE.Vector3(0, 0, 1);
 
 // ---------- Хэрэглээг үзүүлэх ----------
-// Луужин: шанагын эргэлтийг props.strike хийнэ (needle)
-function compassDemo(stand, slot) {
-  explain(stand, slot, 'Луужин', 'Соронзон чулуун шанагыг эргүүлэхэд эргэлдсээр байгаад бариулаараа дахин өмнө зүгийг заана. Сүн улсын далайчид, худалдаачид үүгээр чиг баримжаалж, хол аялдаг болжээ.');
-}
+// Хөдөлгөөнгүй, зөвхөн тайлбар (багшийн хүсэлтээр хассан: луужин, цаасан мөнгө, морь, тэмээ)
+const note = (title, body) => (stand, slot) => explain(stand, slot, title, body);
+const compassDemo = note('Луужин', 'Соронзон чулуун шанагын бариул үргэлж өмнө зүгийг заана: тавцан эргэхэд ч шанага өмнө зүг рүүгээ харсаар байна. Сүн улсын далайчид, худалдаачид үүгээр чиг баримжаалж, хол аялдаг болжээ.');
+const jiaoziDemo = note('Цаасан мөнгө (жяоз)', 'Сычуаньд хүнд төмөр зоос хэрэглэдэг байв. Овоо зоос үүрч явахын оронд нэг хуудас цаас авч явахад хялбар тул худалдаачид жяоз гаргаж, 1024 онд төр өөрөө хэвлэх болжээ.');
+const horseDemo = note('Тан улсын морь', 'Тан улсын хүч нь морин цэрэгтээ байв. Хаад Төв Азиас сайн үүлдрийн морь авчруулдаг байсан бөгөөд ийм баримлыг язгууртны булшинд тавьдаг байв.');
+const camelDemo = note('Торгоны замын тэмээ', 'Тэмээн жин Чананиас баруун тийш Торгоны замаар торго, шаазан зөөж, Төв Ази, Иранаас мөнгө, шил, морь авчирдаг байв.');
 
 // Шаазан: дууны долгион тойрон тархана
 function rippleDemo(stand, slot) {
@@ -211,50 +212,6 @@ function printDemo(stand, slot) {
   }, dispose() { g.removeFromParent(); disposeTree(g); tex.dispose(); if (ink) ink.color.setScalar(1); } });
 }
 
-// Цаасан мөнгө: мөнгө (тулгууртайгаа) дээш хөвж, доор нь хүнд төмөр зоосны 6 боодол нэг нэгээр унаж овоорно
-function ironCoinDemo(stand, slot) {
-  stand.present(slot, 9);
-  const T = topY(slot), PER = 26, r = 0.023, pitch = 0.0076, len = (PER - 1) * pitch;
-  // боодол: [x, z, чиглэл, давхар] — 4 давхар овоо
-  const L = [[0, -0.07, 0, 0], [0, 0, 0, 0], [0, 0.07, 0, 0], [-0.07, 0, Math.PI / 2, 1], [0, 0, Math.PI / 2, 1], [0.07, 0, Math.PI / 2, 1],
-    [0, -0.035, 0.1, 2], [0, 0.035, -0.1, 2], [0, 0, 0.8, 3]], N = L.length;
-  const im = new THREE.InstancedMesh(coinGeo(), new THREE.MeshStandardMaterial({ color: 0x46413c, metalness: 0.35, roughness: 0.7 }), N * PER);
-  im.frustumCulled = false; slot.group.add(im);
-  const rest = [], rq = [];
-  L.forEach(([cx, cz, yaw, layer]) => {
-    const q = new THREE.Quaternion().setFromEuler(_e.set(0, yaw + Math.PI / 2, 0)), dir = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-    const side = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-    for (let i = 0; i < PER; i++) {
-      const u = i * pitch - len / 2;
-      rest.push(new THREE.Vector3(cx, T + 0.003 + r + layer * r * 1.8, cz).addScaledVector(dir, u).addScaledVector(side, 0.01 * Math.sin(u / len * Math.PI)));
-      rq.push(q);
-    }
-  });
-  const kick = slot.kick, wq = new THREE.Quaternion();
-  let t = 0; const landed = [];
-  stand.addFx({ slot, busy: true, update(dt) {
-    t += dt;
-    kick.position.y = 0.4 * smooth(span(t, 0.1, 0.5)) * (1 - smooth(span(t, 7.6, 8.1)));
-    for (let k = 0; k < N; k++) {
-      const ts = 0.55 + k * 0.2, tt = t - ts, drop = Math.max(0, 0.9 - 4.9 * Math.max(0, tt) ** 2);
-      const sink = span(t, 7.0 + k * 0.08, 7.5 + k * 0.08);
-      if (tt >= 0 && drop === 0 && !landed[k]) {
-        landed[k] = 1; sfx(stand, thudSound); slot.wob = now(); stand.dust(slot, rest[k * PER + PER / 2], 5);
-      }
-      wq.setFromEuler(_e.set(drop * 0.6, 0, drop * 0.4));
-      for (let i = 0; i < PER; i++) {
-        const j = k * PER + i, sc = tt < 0 || sink >= 1 ? 0 : r * (1 - sink);
-        _P.copy(rest[j]); _P.y += drop - sink * 0.04;
-        im.setMatrixAt(j, _m.compose(_P, _Q.copy(wq).multiply(rq[j]), _S.set(sc, sc, sc)));
-      }
-    }
-    im.instanceMatrix.needsUpdate = true;
-    if (t > 2.0) explainOnce(stand, slot, 'Цаасан мөнгө (жяоз)', 'Сычуаньд хүнд төмөр зоос хэрэглэдэг байв. Ийм овоо зоосыг үүрч явахын оронд нэг хуудас цаас авч явахад хялбар тул худалдаачид жяоз гаргаж, 1024 онд төр өөрөө хэвлэх болжээ.');
-    return t < 8.2;
-  }, dispose() { im.removeFromParent(); im.material.dispose(); kick.position.y = 0; slot.noted = null; } });
-}
-function explainOnce(stand, slot, title, body, opts) { if (slot.noted) return; slot.noted = 1; explain(stand, slot, title, body, opts); }
-
 // Гурван өнгийн ваар: таг нь эргэлдэн үсэрч, «тог» хийн буцаж тавигдана
 function lidDemo(stand, slot) {
   explain(stand, slot, 'Гурван өнгийн ваар (саньцай)', 'Шар, ногоон, цагаан паалан шатаахад урсаж холилдоно. Ийм савыг Тан улсын язгууртны булшинд эд хогшил болгон тавьдаг байв.');
@@ -311,121 +268,17 @@ function sutraDemo(stand, slot) {
   }, dispose() { g.removeFromParent(); disposeTree(g); tex?.dispose(); } });
 }
 
-// Хойд туурай (шалтай хүрэлцэх хамгийн хойд цэг) — загварын орон зайн x. Доод 2 см-ийн оройнуудаас хойд талын 95%-ийн цэг.
-function hindX(slot, front) {
-  if (slot.hindX != null) return slot.hindX;
-  const xs = []; let minY = Infinity; const pts = [];
-  slot.model.traverse((o) => {
-    if (!o.isMesh) return;
-    const m = relMatrix(slot.model, o), p = o.geometry.attributes.position;
-    for (let i = 0; i < p.count; i += 3) { _v.fromBufferAttribute(p, i).applyMatrix4(m); pts.push(_v.x, _v.y); if (_v.y < minY) minY = _v.y; }
-  });
-  for (let i = 0; i < pts.length; i += 2) if (pts[i + 1] < minY + 0.02) xs.push(-front * pts[i]);
-  xs.sort((a, b) => a - b);
-  return (slot.hindX = xs.length ? -front * xs[Math.floor(xs.length * 0.95)] : -front * 0.15);
-}
-// Морь: урд хөлөө өргөж шогшоод янцгаана, туурай тавцанд «тах» буухад тавцан доргино
-function horseDemo(stand, slot) {
-  stand.present(slot, 3.5);
-  explain(stand, slot, 'Тан улсын морь', 'Тан улсын хүч нь морин цэрэгтээ байв. Хаад Төв Азиас сайн үүлдрийн морь авчруулдаг байсан бөгөөд ийм баримлыг язгууртны булшинд тавьдаг байв.', { y: topY(slot) + 0.9 });
-  const front = stand.cfg.items[slot.item].front ?? -1, px = hindX(slot, front) * msc(slot), k = slot.kick;
-  sfx(stand, neighSound);
-  let t = 0; const f = {};
-  stand.addFx({ slot, busy: true, update(dt) {
-    t += dt;
-    let a;
-    if (t < 0.45) a = 0.55 * easeOut(span(t, 0.05, 0.45));
-    else if (t < 1.15) a = 0.55 + 0.05 * Math.sin((t - 0.45) * 15);
-    else if (t < 1.5) a = 0.55 * (1 - easeIn(span(t, 1.15, 1.5)));
-    else a = 0.13 * Math.sin(Math.PI * span(t, 1.65, 1.95));
-    if (t > 1.5 && !f.a) { f.a = 1; sfx(stand, clopSound, 0); sfx(stand, clopSound, 0.09); slot.wob = now(); }
-    if (t > 1.95 && !f.b) { f.b = 1; sfx(stand, clopSound, 0); }
-    const rz = front * a;   // хойд туурайг тойруулан урд хэсгийг өргөнө
-    k.rotation.z = rz; k.position.set(px - px * Math.cos(rz), -px * Math.sin(rz), 0);
-    return t < 2.1;
-  }, dispose() { k.rotation.z = 0; k.position.set(0, 0, 0); } });
-}
-
-// Тэмээ: жижиг тэмээ Торгоны замаар Чананиас баруун тийш алхана. Ширээн дээр Тан улсын газрын зураг задарсан бол
-// түүн дээгүүр, эс бөгөөс тавцангийн дээр хөвөх жижиг газрын зураг дээр. Араасаа ягаан мөр үлдээнэ.
-const SILK = [[1176, 387], [1036, 244], [884, 130], [596, 204], [296, 244], [26, 244]];
-function densify(path, step = 6) {
-  const out = [];
-  for (let i = 0; i < path.length - 1; i++) {
-    const [x0, y0] = path[i], [x1, y1] = path[i + 1], n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / step));
-    for (let j = 0; j < n; j++) out.push([x0 + (x1 - x0) * j / n, y0 + (y1 - y0) * j / n]);
-  }
-  out.push(path[path.length - 1]);
-  return out;
-}
-function findTable(slot) { for (let p = slot.group.parent; p; p = p.parent) { const t = p.getObjectByName('MapTable'); if (t) return t; } return null; }
-function camelDemo(stand, slot) {
-  const it = stand.cfg.items[slot.item], front = it.front ?? -1, b = stand.board, tb = findTable(slot);
-  const route = b?.content?.routes?.silk?.path, onTable = !!(route && tb && b.k > 0.85);
-  const T = topY(slot), path = densify(route || b?.cfg?.routes?.silk?.path || SILK);
-  explain(stand, slot, 'Торгоны замын тэмээ', 'Тэмээн жин Чананиас баруун тийш Торгоны замаар торго, шаазан зөөж, Төв Ази, Иранаас мөнгө, шил, морь авчирдаг байв.', { y: onTable ? T + 0.75 : 2.08, dur: 9 });
-  let host, pts, panel = null, ready = false;
-  const fx = new THREE.Group();
-  if (onTable) {
-    host = tb.userData.top;
-    pts = path.map(([x, y]) => b._tablePt(tb.userData, x, y).add(_v.set(0, -0.014, 0)));
-    host.add(fx); ready = true;
-  } else {   // тавцангийн дээр хөвөх газрын зураг (Тан улсын зургийн баруун хэсэг)
-    panel = new THREE.Group(); panel.position.set(0.3, 1.62, 0.2); panel.rotation.x = -0.85; panel.scale.setScalar(0.001); slot.group.add(panel);
-    const ground = new THREE.Group(); ground.rotation.x = Math.PI / 2; panel.add(ground); host = ground; host.add(fx);
-    pts = path.map(([x, y]) => new THREE.Vector3((x - 650) / 1300 * 1.3, 0.004, (y - 270) / 420 * 0.42));
-    const imgP = b?.preload && b.cfg ? b.preload(b.cfg).then((r) => r.img) : new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = 'media/tang/map.jpg'; });
-    imgP.then((img) => {
-      const c = document.createElement('canvas'); c.width = 1300; c.height = 420;
-      const x = c.getContext('2d'); x.drawImage(img, 0, 60, 1300, 420, 0, 0, 1300, 420);
-      x.strokeStyle = '#d4a843'; x.lineWidth = 10; x.strokeRect(5, 5, 1290, 410);
-      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-      panel.add(new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.42), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, toneMapped: false, transparent: true })));
-      ready = true;
-    }).catch(() => { ready = true; });
-  }
-  const len = [0]; for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + pts[i].distanceTo(pts[i - 1]));
-  const total = len[len.length - 1], walk = 8;
-  const mini = slot.model.clone(true); mini.scale.setScalar(0.0001); mini.position.copy(pts[0]); fx.add(mini);
-  const dots = new THREE.InstancedMesh(new THREE.CircleGeometry(0.006, 10).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0x9a3fd6, transparent: true, toneMapped: false }), 200);
-  dots.count = 0; dots.frustumCulled = false; fx.add(dots);
-  let t = -0.01, seg = 0, lastDot = -1, yaw = null;
-  stand.addFx({ slot, busy: true, update(dt) {
-    if (!ready) return true;
-    t += dt;
-    if (panel) panel.scale.setScalar(Math.max(0.001, smooth(span(t, 0, 0.4)) * (1 - smooth(span(t, 10.0, 10.5)))));
-    const d = total * smooth(span(t, 0.6, 0.6 + walk));
-    while (seg < len.length - 2 && len[seg + 1] < d) seg++;
-    const k = (d - len[seg]) / Math.max(1e-6, len[seg + 1] - len[seg]), A = pts[seg], B = pts[seg + 1];
-    mini.position.lerpVectors(A, B, clamp01(k));
-    const walking = t > 0.6 && t < 0.6 + walk;
-    mini.position.y += walking ? Math.abs(Math.sin(t * 9)) * 0.004 : 0;
-    const dx = B.x - A.x, dz = B.z - A.z, want = front > 0 ? Math.atan2(-dz, dx) : Math.atan2(dz, -dx);
-    if (yaw == null) yaw = want;
-    let dy = want - yaw; dy -= TAU * Math.round(dy / TAU); yaw += dy * Math.min(1, dt * 6);
-    mini.rotation.set(walking ? Math.sin(t * 9) * 0.06 : 0, yaw, 0);
-    mini.scale.setScalar(0.17 * smooth(span(t, 0, 0.35)) * (1 - smooth(span(t, 9.8, 10.3))) + 1e-4);
-    if (walking && d - lastDot > 0.014 && dots.count < 200) {
-      lastDot = d; dots.setMatrixAt(dots.count++, _m.makeTranslation(mini.position.x, mini.position.y + 0.001 - (walking ? Math.abs(Math.sin(t * 9)) * 0.004 : 0), mini.position.z));
-      dots.instanceMatrix.needsUpdate = true;
-    }
-    dots.material.opacity = 1 - span(t, 9.8, 10.4);
-    return t < 10.5;
-  }, dispose() { fx.removeFromParent(); dots.geometry.dispose(); dots.material.dispose(); if (panel) { panel.removeFromParent(); disposeTree(panel); } } });
-}
-
 // key → { strike: эхэнд материалын дуу (props.strike), run }
 export const DEMOS = {
   compass: { strike: true, run: compassDemo },
   celadon: { strike: true, run: rippleDemo },
   kaiyuan: { strike: true, run: coinStringDemo },
   type: { strike: false, run: printDemo },
-  jiaozi: { strike: false, run: ironCoinDemo },
+  jiaozi: { strike: true, run: jiaoziDemo },
   sancai: { strike: true, run: lidDemo },
   diamond: { strike: true, run: sutraDemo },
-  horse: { strike: false, run: horseDemo },
-  camel: { strike: false, run: camelDemo },
+  horse: { strike: true, run: horseDemo },
+  camel: { strike: true, run: camelDemo },
 };
 
 // ---------- Гартаа барих, буцаах, унагаах ----------

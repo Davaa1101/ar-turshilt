@@ -84,6 +84,10 @@
       <label><input type="checkbox" id="soundHere" checked> Дууг энэ төхөөрөмжөөс (чанга яригч)</label>
       <label><input type="checkbox" id="soundAll"> Шил, таблет бүрт дуу</label>
     </div>
+    <div class="row" style="margin-top:10px;gap:22px">
+      <label><input type="checkbox" id="mapFloor"> 🗺 Газрын зургийг шалан дээр (шил, утасны AR)</label>
+      <label>Өргөн <select id="mapW"><option value="3">3 м</option><option value="4" selected>4 м</option><option value="5">5 м</option><option value="6">6 м</option></select></label>
+    </div>
   </section>
 
   <section class="card">
@@ -92,13 +96,14 @@
       <li>Шалан дээр скочоор хоёр загалмай наана: <b>A</b> — Ли Юань зогсох цэг, <b>B</b> — A-аас 2 м <b>баруун</b> тийш (сурагчдаас харахад). Газрын зургийн самбар A, B хоёрын хооронд, ард нь гарна. A-гийн <b>зүүн</b> талд ~2.3 м (Тан улсын үзмэр), A-аас баруун тийш ~5.6 м хүртэл (Жао Куанжин, Сүн улсын үзмэр) чөлөөтэй зай хэрэгтэй.</li>
       <li>Шил бүр дээр дээрх хаягийг нээж <b>«🥽 Шилээр үзэх»</b> дарна. Удирдлагаараа A тэмдэг рүү чиглүүлж гохоо, дараа нь B рүү чиглүүлж гохоо дарна. Энэ байрлал шилэнд хадгалагдана.</li>
       <li>Бүгд «байрлал тохируулсан» болмогц <b>▶ Эхлүүлэх</b> дарна. Шилнүүд дуугүй, дуу энэ төхөөрөмжөөс гарна.</li>
+      <li><b>Газрын зураг шалан дээр</b> (сонголттой): A, B шугамаас <b>урагш</b> (сурагчид руу) сонгосон өргөнтэй тэнцэх талбайг (4 м бол ~4 × 2.8 м) ширээ, сандалгүй чөлөөлнө. Сурагчид зураг дотор алхаж «Чананьд оч», «Торгоны замаар Дуньхуан хүртэл яв» зэрэг даалгавар хийнэ. Нэг удаад 8–10 сурагч дотор нь орж, гүйхгүй байх дүрэм тогтооно. Хадмал толгойн өмнө, нүдний түвшнээс дээр гарна.</li>
     </ol>
   </section>
 
   <section class="card">
     <h2>Үзмэртэй ажиллах (сурагчдад зааж өгөх)</h2>
     <ul>
-      <li><b>Хэрэглээг үзэх:</b> Quest-д үзмэр рүү зааж <b>гох</b>, утас/компьютерт <b>товших</b>. Жишээ нь хөдөлгөөнт үсэг хуудас хэвлэнэ, морь шогшино, тэмээ Торгоны замаар явна, судар задарна, зоос утсанд сүвлэгдэнэ.</li>
+      <li><b>Хэрэглээг үзэх:</b> Quest-д үзмэр рүү зааж <b>гох</b>, утас/компьютерт <b>товших</b>. Жишээ нь хөдөлгөөнт үсэг хуудас хэвлэнэ, судар задарна, зоос утсанд сүвлэгдэнэ. Луужин, цаасан мөнгө, морь, тэмээ дээр тайлбар л гарна.</li>
       <li><b>Гартаа барих:</b> Quest-д <b>хажуу (барих) товч</b>, утас/компьютерт үзмэр дээр <b>удаан дарна</b>. Эргүүлж, ойртуулж үзнэ.</li>
       <li><b>Унагаах:</b> Quest-д барьсан гараа хол суллахад үзмэр унана. Утсанд «💥 Унагаах» товч бий. Шаазан, ваар, морь, тэмээ хагарч, хэдэн секундийн дараа дахин нийлж тавцан дээрээ буцна. Бусад нь тавцан руугаа буцаж очно.</li>
     </ul>
@@ -134,7 +139,7 @@ function state() {
     if (narrator.seg >= n) t = s.clip[1];
     else if (!narrator.playing && s.clip && (t < s.clip[0] - 0.1 || t > s.clip[1] + 0.1)) t = s.clip[0];  // ⏮/⏭ дарсан
   }
-  return { type: 'state', t, playing: narrator.playing, sound: $('soundAll').checked };
+  return { type: 'state', t, playing: narrator.playing, sound: $('soundAll').checked, map: $('mapFloor').checked ? 'floor' : 'table', mapW: +$('mapW').value };
 }
 function render(st) {
   if (!st) return;
@@ -156,6 +161,9 @@ $('next').onclick = () => narrator.next();
 $('restart').onclick = () => { narrator.stop(); if (narrator._audio) narrator._audio.currentTime = 0; narrator.play(); };
 $('soundHere').onchange = () => narrator.setQuiet(!$('soundHere').checked);
 $('soundAll').onchange = () => host?.broadcast();
+// Газрын зураг шалан дээр: сонголтыг хадгалж, бүх төхөөрөмжид төлөвтэй хамт илгээнэ (секунд тутам)
+$('mapFloor').checked = lsGet('ar-turshilt-mapfloor') === '1'; $('mapW').value = lsGet('ar-turshilt-mapw') || '4';
+$('mapFloor').onchange = $('mapW').onchange = () => { lsSet('ar-turshilt-mapfloor', $('mapFloor').checked ? '1' : '0'); lsSet('ar-turshilt-mapw', $('mapW').value); host?.broadcast(); };
 $('recal').onclick = () => host?.send({ type: 'recalibrate' });
 $('newCode').onclick = () => { lsSet('ar-turshilt-room', String(1000 + Math.floor(Math.random() * 9000))); location.href = location.pathname; };
 

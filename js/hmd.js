@@ -56,7 +56,8 @@ function drawPanel(mesh, { title = '', body = '', foot = '', size = 46 }) {
 }
 
 export class HMD {
-  // ctx: { renderer, scene, camera, narrator, buildStage(): Promise<{group, inst}>, board, props, classMode, onPlaced, onCalibrated, onPropsPlaced, onEnd }
+  // ctx: { renderer, scene, camera, narrator, buildStage(): Promise<{group, inst}>, board, props, classMode, getFloor(), onPlaced, onCalibrated, onPropsPlaced, onEnd }
+  // getFloor() = true бол газрын зураг шалан дээр (index.html, board.setFloor): хадмал ширээний урд биш, толгойг зөөлөн дагана
   constructor(ctx) { Object.assign(this, ctx); this.active = false; this._prev = {}; }
 
   async start() {
@@ -81,7 +82,7 @@ export class HMD {
       const front = tb.z + tb.depth * Math.cos(THREE.MathUtils.degToRad(tb.tilt)) / 2;
       this.caption.position.set(tb.x, Math.max(0.3, tb.height - 0.3), front + 0.06);
     }
-    this.stage.add(this.caption);
+    this.stage.add(this.caption); this.capHome = this.caption.position.clone();
     // Заавар: толгойн өмнө зөөлөн дагаж явна
     this.instr = textPanel(1.0, 0.36); scene.add(this.instr); this.instr.visible = false;
     // Удирдлагын туяа, шалан дээрх цэг
@@ -287,6 +288,25 @@ export class HMD {
       this.instr.lookAt(head.x, this.instr.position.y, head.z);
     }
 
+    // Газрын зураг шалан дээр бол хадмал толгойн өмнө, нүдний түвшнээс бага зэрэг дээр (доош харж зураг үзэхэд саадгүй).
+    // Толгойгоо 30°-аас илүү эргүүлбэл л араас нь зөөлөн очно (байнга хөвөхгүй).
+    const floorCap = !!this.getFloor?.() && this.state === 'placed';
+    if (floorCap) {
+      const cam = renderer.xr.getCamera(), cap = this.caption;
+      const head = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+      const fwd = new THREE.Vector3(0, 0, -1).transformDirection(cam.matrixWorld);
+      const yaw = Math.atan2(fwd.x, fwd.z);
+      if (cap.parent !== this.scene) { this.scene.add(cap); cap.scale.setScalar(0.55); this._capYaw = this._capAt = yaw; this._capSnap = true; }
+      let d = yaw - this._capYaw; d -= Math.PI * 2 * Math.round(d / (Math.PI * 2));
+      if (Math.abs(d) > 0.52) this._capYaw = yaw;
+      let e = this._capYaw - this._capAt; e -= Math.PI * 2 * Math.round(e / (Math.PI * 2)); this._capAt += e * 0.05;
+      const target = new THREE.Vector3(head.x + Math.sin(this._capAt) * 1.6, head.y + 0.16, head.z + Math.cos(this._capAt) * 1.6);
+      if (this._capSnap) { cap.position.copy(target); this._capSnap = false; } else cap.position.lerp(target, 0.1);
+      cap.lookAt(head.x, cap.position.y, head.z);
+    } else if (this.caption && this.caption.parent !== this.stage) {
+      this.stage.add(this.caption); this.caption.scale.setScalar(1); this.caption.position.copy(this.capHome); this.caption.rotation.set(0, 0, 0);
+    }
+
     // Удирдлагын товчнууд (xr-standard: 4 = A/X, 5 = B/Y)
     for (const src of this.session.inputSources) {
       const gp = src.gamepad; if (!gp) continue;
@@ -341,7 +361,7 @@ export class HMD {
       for (const [k, f] of Object.entries(c.userData.h || {})) c.removeEventListener(k, f);
       c.userData.ray?.removeFromParent(); c.userData = {};
     }
-    for (const o of [this.stage, this.instr, this.reticle, this.markA, ...(this.ctrls || [])]) o?.removeFromParent();
+    for (const o of [this.stage, this.instr, this.reticle, this.markA, this.caption, ...(this.ctrls || [])]) o?.removeFromParent();
     if (this.carry) { this.props?.cancelCarry(this.carry.slot); this.carry = null; }
     if (this.held) { this.props?.cancelHeld(this.held.slot); this.held = null; }
     this.anchor = null; this.staticMatrix = null; this.pending = null; this.state = null; this.grab = null; this.props?.release();
