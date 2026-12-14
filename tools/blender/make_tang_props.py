@@ -168,4 +168,4 @@ def sancai():
     export("sancai")
 
 
-for f in (kaiyuan, diamond, sancai): f()
+for f in (kaiyuan, diamond): f()   # ваарыг бодит зургаас tools/blender/make_sancai_jar.py бүтээнэ (sancai() — хуучин процедур хувилбар, дуудагдахгүй)

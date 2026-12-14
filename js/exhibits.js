@@ -6,7 +6,7 @@
 //  2) Гартаа барьж үзэх: Quest — хажуу (барих) товч; дэлгэц — эд зүйл дээр удаан дарна (index.html).
 //  3) Унагаах: items[key].fragile бол шалан дээр хагарч хэлтэрхий болоод, дараа нь нийлж тавцан дээрээ буцна.
 import * as THREE from 'three';
-import { SOUNDS, playSound, thudSound, shatterSound, mendSound, rollSound, pressSound, coinTick } from './sounds.js?v=2';
+import { SOUNDS, playSound, strikeSound, thudSound, shatterSound, mendSound, rollSound, pressSound, coinTick } from './sounds.js?v=2';
 
 const TAU = Math.PI * 2;
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
@@ -212,19 +212,30 @@ function printDemo(stand, slot) {
   }, dispose() { g.removeFromParent(); disposeTree(g); tex.dispose(); if (ink) ink.color.setScalar(1); } });
 }
 
-// Гурван өнгийн ваар: таг нь эргэлдэн үсэрч, «тог» хийн буцаж тавигдана
+// Гурван өнгийн ваар («мянган жилийн ваар», бодит зургаас — tools/blender/make_sancai_jar.py): таг ар ирмэгээрээ
+// нугас шиг онгойж, ваар үзэгчид рүү бага зэрэг хазайн доторх будааг харуулаад, буцааж таглана.
 function lidDemo(stand, slot) {
-  explain(stand, slot, 'Гурван өнгийн ваар (саньцай)', 'Шар, ногоон, цагаан паалан шатаахад урсаж холилдоно. Ийм савыг Тан улсын язгууртны булшинд эд хогшил болгон тавьдаг байв.');
+  explain(stand, slot, 'Гурван өнгийн ваар (саньцай)', 'Тан улсын «мянган жилийн ваар». Ийм таглаатай ваарт будаа, үр тариа хийж язгууртны булшинд тавьдаг байсан гэж үздэг: нас барсан хүн нөгөө ертөнцөд өлсөхгүй гэж итгэдэг байжээ.', { dur: 9 });
   const lid = slot.model.getObjectByName('Lid'); if (!lid) return;
-  const y0 = lid.position.y, r0 = lid.rotation.y; let t = 0, c = 0;
+  stand.present(slot, 9);
+  // rf: ёроолын урд ирмэг (ваар хазайх тэнхлэг), rl: тагны ирмэг (таг ар талынхаа ирмэгээр нугас шиг онгойно)
+  const p0 = lid.position.clone(), kick = slot.kick, rf = 0.075, rl = 0.078;
+  let t = 0, c = 0;
+  const tiltTo = (a) => { kick.rotation.x = a; kick.position.set(0, rf * Math.sin(a) * msc(slot), rf * (1 - Math.cos(a)) * msc(slot)); };
+  const openTo = (k) => {   // k: 0 = таглаатай, 1 = ар тал руугаа ~70° онгойсон
+    const th = -1.22 * k, up = 0.012 * Math.sin(Math.PI * Math.min(1, k * 1.6));
+    lid.rotation.set(th, 0, 0);
+    lid.position.set(p0.x, p0.y - rl * Math.sin(th) + up, p0.z - rl * (1 - Math.cos(th)));
+  };
   stand.addFx({ slot, busy: true, update(dt) {
     t += dt;
-    const h = t < 0.76 ? Math.sin(Math.PI * span(t, 0.05, 0.75)) * 0.13 : Math.sin(Math.PI * span(t, 0.78, 1.1)) * 0.035;
-    lid.position.y = y0 + h; lid.rotation.y = r0 + TAU * smooth(span(t, 0.05, 0.75)); lid.rotation.z = h > 0.01 ? Math.sin(t * 9) * 0.08 : 0;
-    if (t > 0.75 && c === 0) { c = 1; sfx(stand, playSound, 'pottery', 1.35); }
-    if (t > 1.1 && c === 1) { c = 2; sfx(stand, playSound, 'pottery', 1.5); }
-    return t < 1.2;
-  }, dispose() { lid.position.y = y0; lid.rotation.set(0, r0, 0); } });
+    // 1) таг ар тал руугаа онгойно (0.4–1.4), 2) ваар урагш хазайж доторх будаа харагдана (1.2–2.0) … 3) буцаана (6.6–8.0)
+    openTo(smooth(span(t, 0.4, 1.4)) * (1 - smooth(span(t, 7.0, 8.0))));
+    tiltTo(0.24 * smooth(span(t, 1.2, 2.0)) * (1 - smooth(span(t, 6.6, 7.3))));
+    if (t > 0.4 && c === 0) { c = 1; sfx(stand, strikeSound, SOUNDS.pottery, 0.35, 0, 1.7); }   // таг сугарах «зиг»
+    if (t > 8.0 && c === 1) { c = 2; sfx(stand, strikeSound, SOUNDS.pottery, 0.6, 0, 1.45); }  // таглахад «тог»
+    return t < 8.3;
+  }, dispose() { openTo(0); tiltTo(0); } });
 }
 
 // Алмазан судар: ороомог тавиураас хөөрч, тайзны дээгүүр (Ли Юаний зүг рүү биш, зүүн тийш) задарна
@@ -275,7 +286,7 @@ export const DEMOS = {
   kaiyuan: { strike: true, run: coinStringDemo },
   type: { strike: false, run: printDemo },
   jiaozi: { strike: true, run: jiaoziDemo },
-  sancai: { strike: true, run: lidDemo },
+  sancai: { strike: false, run: lidDemo },   // өөрийн дуутай (таг сугарах, таглах)
   diamond: { strike: true, run: sutraDemo },
   horse: { strike: true, run: horseDemo },
   camel: { strike: true, run: camelDemo },

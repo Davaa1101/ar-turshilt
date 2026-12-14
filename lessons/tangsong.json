@@ -486,9 +486,9 @@
         "sound": "scroll"
       },
       "sancai": {
-        "model": "models/props/sancai.glb",
+        "model": "models/props/sancai.glb?v=2",
         "name": "Гурван өнгийн ваар",
-        "note": "Шар, ногоон, цагаан паалантай Тан улсын шавар сав",
+        "note": "«Мянган жилийн ваар». Тагийг нь нээж дотрыг нь үзээрэй",
         "sound": "pottery", "fragile": true
       },
       "horse": {
