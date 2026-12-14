@@ -236,6 +236,18 @@ export function makeMover(unit) {
   return null;
 }
 
+// ---------- Тулалдааны тоос, гялбаа (js/mapboard.js-ийн _makeBattle3D) ----------
+let _puff = null;
+export function puffTexture() {
+  if (_puff) return _puff;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 2, 32, 32, 31);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  _puff = new THREE.CanvasTexture(c); _puff.colorSpace = THREE.SRGBColorSpace;
+  return _puff;
+}
+
 // ---------- Цагаан тасархай зам ----------
 // pts: газрын товгорын дээрх цэгүүд (ширээний хавтангийн орон зай), cum: тэдгээрийн хуримтлагдсан урт (м).
 // Хавтгай тууз (өргөн width), тасархайн зураг нь замын дагуу давтагдаж, явах зүг рүүгээ аажуу урсана.
@@ -248,7 +260,7 @@ function dashTexture() {
   _dash = new THREE.CanvasTexture(c); _dash.wrapS = THREE.RepeatWrapping; _dash.colorSpace = THREE.SRGBColorSpace; _dash.anisotropy = 4;
   return _dash;
 }
-export function makeDashPath(pts, cum, { width = 0.015, period = 0.045 } = {}) {
+export function makeDashPath(pts, cum, { width = 0.015, period = 0.045, color = 0xffffff } = {}) {
   const n = pts.length, pos = new Float32Array(n * 6), uv = new Float32Array(n * 4), idx = [];
   for (let i = 0; i < n; i++) {
     const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
@@ -262,7 +274,7 @@ export function makeDashPath(pts, cum, { width = 0.015, period = 0.045 } = {}) {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
   geo.computeBoundingSphere();
   const tex = dashTexture().clone(); tex.needsUpdate = true;
-  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const mat = new THREE.MeshBasicMaterial({ map: tex, color, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = 3; mesh.frustumCulled = false;
   const P = geo.attributes.position;
   return {

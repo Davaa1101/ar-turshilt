@@ -9,6 +9,7 @@
 //   glow / dim: ["green"]         бүсийг гэрэлтүүлэх / бүдгэрүүлэх (саарал)
 //   rings / pulse: ["changan"]    хотын тойрог анивчих / долгион
 //   arrows / routes / labels: ["north", "india@1.5"]   @секунд = хоцролт
+//   battles: ["khitanStop"]       ширээн дээр тулалдаан: дайсан довтолж, манай арми + нэмэлт хүч ухрааж хил дээр гаргана
 //   banner: "618 он — ..."        дээд талын оны туг
 //
 // lesson.map.table байвал дүрүүдийн урд 3D ширээн газрын зураг нэмэгдэнэ (босоо самбартай ижил зураг, ижил зураг авалт):
@@ -16,7 +17,7 @@
 //   арын захаас урагш задарна. Бүс (regions) бүр газрын зургаас товойж (relief м), гэрэлтэж буй бүс илүү өндөр босно.
 //   lesson.map.board.hide = true бол босоо самбарыг гаргахгүй (ширээ л үлдэнэ).
 import * as THREE from 'three';
-import { makeMover, makeDashPath } from './movers.js?v=1';
+import { makeMover, makeDashPath, puffTexture } from './movers.js?v=2';
 
 const CW = 1280;          // canvas-ийн өргөн (px)
 const FOCUS_Y = 0.45;     // томруулахад anchor цэг самбарын голоос бага зэрэг дээр
@@ -29,6 +30,7 @@ const NAME_TILT = 40, NAME_PPM = 1800;   // градус; canvas px / метр (
 const NAME_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const ARROW_DUR = 1.2;    // сум ургах хугацаа (сек) — босоо самбарт (сум бүрт def.dur)
 const MOVE_SPEED = 0.15;  // ширээн дээр арми, онгоц явах хурд (м/сек, ширээний хэмжээгээр; шалан дээр хамт томорно)
+const BATTLE_SCALE = 1.3;  // тулалдаанд олон арми ойрхон тул жижиг
 const MOVER_SCALE = 1.8;  // js/movers.js-ийн загварын хэмжээ (морьтон ~6 см, жагсаал ~13 см, жонк ~12 см)
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const easeOutBounce = (t) => { const n = 7.5625, d = 2.75; if (t < 1 / d) return n * t * t; if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75; if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375; return n * (t -= 2.625 / d) * t + 0.984375; };
@@ -400,6 +402,116 @@ export class MapBoard {
     };
   }
 
+  // Тулалдаан (багшийн хүсэлтээр, 2026-12-15: «довтолгоог зогсоосон» өгүүлбэрт): def = cfg.battles[name]
+  //   actors: [{ side, trail, keys: [[t, x, y, heading?], ...] }] — арми бүр t секундэд газрын зургийн (x, y) px-д
+  //     байна (хооронд нь зөөлөн шилжинэ). Эхний key-ээс өмнө харагдахгүй, тэр үед тоос босгон гарч ирнэ (нэмэлт хүч).
+  //     Хөдөлж байхдаа явах зүг рүүгээ, зогсохдоо сүүлийн зүгт харна; heading (градус: 0 = хойд, 90 = зүүн — газрын
+  //     зургийн баруун тал, 180 = өмнөд) өгвөл тийш эргэнэ. trail: эхний хөдөлгөөний цагаан тасархай зам.
+  //   clash: { t: [эхлэх, дуусах], at: [[x, y], ...] } — тулалдааны тоос, гялбаа; армиуд урагш хойш дайрна.
+  //   border: { t, path: [[x, y], ...] } — тэр мөчөөс хил алтан шугамаар гэрэлтэнэ.
+  _makeBattle3D(u, def) {
+    const group = new THREE.Group(), S = BATTLE_SCALE;
+    const toYaw = (dx, dy) => Math.atan2(-dy, dx);   // газрын зургийн чиглэл → хавтан дээрх эргэлт (+X урагш)
+    const actors = (def.actors || []).map((a, i) => {
+      const mover = makeMover({ type: 'army', side: a.side }); mover.group.visible = false; group.add(mover.group);
+      let trail = null;
+      if (a.trail && a.keys.length > 1) {
+        const [, x0, y0] = a.keys[0], [, x1, y1] = a.keys[1], n = Math.max(2, Math.round(Math.hypot(x1 - x0, y1 - y0) / 6)), px = [];
+        for (let k = 0; k <= n; k++) px.push([x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n]);
+        const pts = px.map(([x, y]) => this._tablePt(u, x, y)), cum = [0];
+        for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z));
+        trail = { path: makeDashPath(pts, cum), px }; group.add(trail.path.mesh);
+      }
+      const [, xa, ya] = a.keys[0], [, xb, yb] = a.keys[1] || a.keys[0];
+      return { a, i, mover, trail, yaw: toYaw(xb - xa, yb - ya), last: null };
+    });
+    // key-үүдээс тухайн мөчийн байрлал (px), хөдөлж буй эсэх, чиглэл
+    const state = (keys, age) => {
+      if (age < keys[0][0]) return null;
+      let i = 0; while (i < keys.length - 1 && age >= keys[i + 1][0]) i++;
+      const A = keys[i], B = keys[Math.min(i + 1, keys.length - 1)];
+      const f = B === A ? 1 : ease((age - A[0]) / (B[0] - A[0])), dx = B[1] - A[1], dy = B[2] - A[2];
+      const moving = B !== A && f > 0 && f < 1 && Math.hypot(dx, dy) > 0.5;
+      const hr = B[3] != null && !moving ? THREE.MathUtils.degToRad(B[3]) : null, head = hr == null ? null : toYaw(Math.sin(hr), -Math.cos(hr));
+      return { x: A[1] + dx * f, y: A[2] + dy * f, moving, dir: moving ? toYaw(dx, dy) : null, head, t0: keys[0][0] };
+    };
+    // тоос, гялбаа: 12 толбоны сан (тулалдааны үед 0.11 сек тутам ээлжлэн гарна)
+    const tex = puffTexture(), puffs = [];
+    for (let k = 0; k < 12; k++) {
+      const flash = k % 4 === 3;
+      const m = new THREE.SpriteMaterial({ map: tex, color: flash ? 0xfff1a8 : 0x8a7352, transparent: true, depthWrite: false, toneMapped: false,
+        blending: flash ? THREE.AdditiveBlending : THREE.NormalBlending });
+      const sp = new THREE.Sprite(m); sp.visible = false; sp.renderOrder = 6; group.add(sp); puffs.push({ sp, m, flash });
+    }
+    const rnd = (k) => { const x = Math.sin(k * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+    let border = null;
+    if (def.border?.path?.length > 1) {
+      const raw = def.border.path, px = [raw[0]];
+      for (let k = 1; k < raw.length; k++) {
+        const [x0, y0] = raw[k - 1], [x1, y1] = raw[k], n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / 6));
+        for (let j = 1; j <= n; j++) px.push([x0 + (x1 - x0) * j / n, y0 + (y1 - y0) * j / n]);
+      }
+      const pts = px.map(([x, y]) => this._tablePt(u, x, y)), cum = [0];
+      for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z));
+      border = { path: makeDashPath(pts, cum, { width: 0.022, period: 0.03, color: 0xffc83d }), px }; group.add(border.path.mesh);
+    }
+    let lastAge = null;
+    return {
+      group,
+      set: (age, al, now) => {
+        const dt = lastAge == null ? 0 : Math.max(0, Math.min(0.1, age - lastAge)); lastAge = age;
+        const cl = def.clash, fight = cl && age >= cl.t[0] && age < cl.t[1];
+        for (const A of actors) {
+          const st = state(A.a.keys, age), g = A.mover.group;
+          if (A.trail) {
+            const [t0, t1] = [A.a.keys[0][0], A.a.keys[1][0]];
+            A.trail.path.heights((k) => this._surfY(A.trail.px[k][0], A.trail.px[k][1]) + 0.0035);
+            A.trail.path.reveal(ease((age - t0) / (t1 - t0))); A.trail.path.set(al, now);
+          }
+          if (!st) { g.visible = false; continue; }
+          const target = st.dir ?? st.head ?? A.yaw;
+          let d = target - A.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+          A.yaw += d * (1 - Math.exp(-dt * 7));
+          let { x, y } = st;
+          if (fight) { const j = Math.sin(age * 7.5 + A.i * 1.9) * 9; x += Math.cos(A.yaw) * j; y -= Math.sin(A.yaw) * j; }   // урагш хойш дайрна (px)
+          const P = this._tablePt(u, x, y), pop = Math.min(1, (age - st.t0) / 0.35);
+          g.visible = true;
+          g.position.set(P.x, this._surfY(x, y) + 0.0006, P.z);
+          g.rotation.set(0, A.yaw, 0);
+          g.scale.setScalar(Math.max(0.001, S * (pop < 1 ? 1 - (1 - pop) ** 3 : 1) * ease(al)));
+          A.mover.update(now, st.moving || fight);
+        }
+        // тоос: гарч ирэх мөчид армийн доор, тулалдааны үед тулааны шугамаар
+        let slot = 0;
+        const puff = (x, y, born, life, big) => {
+          const q = (age - born) / life;
+          if (q < 0 || q > 1 || slot >= puffs.length) return;
+          const p = puffs[slot++];
+          const P = this._tablePt(u, x, y);
+          p.sp.visible = true; p.sp.position.set(P.x, this._surfY(x, y) + 0.015 + q * 0.02, P.z);
+          p.sp.scale.setScalar((p.flash ? 0.03 + 0.04 * q : (big ? 0.05 : 0.04) + 0.07 * q) * Math.min(1, al * 2));
+          p.m.opacity = (p.flash ? 1 : 0.8) * (1 - q * q) * al;
+        };
+        puffs.forEach((p) => { p.sp.visible = false; });
+        for (const A of actors) { const t0 = A.a.keys[0][0], [, x, y] = A.a.keys[0]; if (t0 > 0.05) { puff(x - 8, y + 4, t0 - 0.05, 0.7, true); puff(x + 9, y - 3, t0, 0.7, true); } }
+        if (cl) {
+          const at = cl.at || [], n = Math.floor((cl.t[1] - cl.t[0]) / 0.11);
+          for (let k = 0; k < n && at.length; k++) {
+            const born = cl.t[0] + k * 0.11; if (age < born || age > born + 0.7) continue;
+            const c = at[k % at.length]; puff(c[0] + (rnd(k) - 0.5) * 50, c[1] + (rnd(k + 9) - 0.5) * 22, born, 0.7, false);
+          }
+        }
+        if (border) {
+          const bt = def.border.t ?? 0, q = ease((age - bt) / 0.9);
+          border.path.heights((k) => this._surfY(border.px[k][0], border.px[k][1]) + 0.004);
+          border.path.reveal(q); border.path.set(al * (0.75 + 0.25 * Math.sin(now * 4)), now);
+          border.path.mesh.visible = age >= bt;
+        }
+      },
+      dispose() { actors.forEach((A) => { A.mover.dispose(); A.trail?.path.dispose(); }); puffs.forEach((p) => p.m.dispose()); border?.path.dispose(); },
+    };
+  }
+
   // Хүрээ бүрт: идэвхтэй сум, зам, хот (this.els) бүрт ширээн дээр зам + арми/онгоц, тэмдэг үүсгэж/шинэчилж, алга болсныг устгана
   _update3D(now) {
     const cfg = this.content, show = !this.closing && this.k > 0.98;
@@ -409,10 +521,10 @@ export class MapBoard {
         if (!show || A.content !== cfg || !this.els.has(k)) { A.group.removeFromParent(); A.dispose(); u.trackMap.delete(k); }
       }
       for (const [k, e] of show ? this.els : []) {   // (хуйлагдах үед доорх тэмдгүүдийг ч устгана)
-        if ((e.kind !== 'arrow' && e.kind !== 'route') || now < e.t0) continue;
-        const def = (e.kind === 'arrow' ? cfg.arrows : cfg.routes)?.[e.name]; if (!def) continue;
+        if ((e.kind !== 'arrow' && e.kind !== 'route' && e.kind !== 'battle') || now < e.t0) continue;
+        const def = (e.kind === 'arrow' ? cfg.arrows : e.kind === 'route' ? cfg.routes : cfg.battles)?.[e.name]; if (!def) continue;
         let A = u.trackMap.get(k);
-        if (!A) { A = this._makeTrack3D(u, def, e.kind); A.content = cfg; u.arrows.add(A.group); u.trackMap.set(k, A); }
+        if (!A) { A = e.kind === 'battle' ? this._makeBattle3D(u, def) : this._makeTrack3D(u, def, e.kind); A.content = cfg; u.arrows.add(A.group); u.trackMap.set(k, A); }
         A.set(now - e.t0, this._alpha(e, now), now);
       }
       // Хот, улсын тэмдэглэгээ (ring = нийслэл/улс, pulse = хот): дээрээс буун үсэрч тогтох 3D тэмдэг (pin).
@@ -551,7 +663,7 @@ export class MapBoard {
       const [name, d] = String(s).split('@');
       want.set(kind + ':' + name, { kind, name, delay: Number(d) || 0 });
     });
-    add('dim', shot.dim); add('glow', shot.glow); add('route', shot.routes); add('arrow', shot.arrows);
+    add('dim', shot.dim); add('glow', shot.glow); add('route', shot.routes); add('arrow', shot.arrows); add('battle', shot.battles);
     add('ring', shot.rings); add('pulse', shot.pulse); add('label', shot.labels);
     if (shot.banner) want.set('banner:' + shot.banner, { kind: 'banner', name: shot.banner, delay: 0.3 });
     for (const [k, e] of this.els) {
