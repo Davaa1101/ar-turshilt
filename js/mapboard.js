@@ -16,6 +16,7 @@
 //   арын захаас урагш задарна. Бүс (regions) бүр газрын зургаас товойж (relief м), гэрэлтэж буй бүс илүү өндөр босно.
 //   lesson.map.board.hide = true бол босоо самбарыг гаргахгүй (ширээ л үлдэнэ).
 import * as THREE from 'three';
+import { makeMover, makeDashPath } from './movers.js?v=1';
 
 const CW = 1280;          // canvas-ийн өргөн (px)
 const FOCUS_Y = 0.45;     // томруулахад anchor цэг самбарын голоос бага зэрэг дээр
@@ -26,7 +27,9 @@ const NAME_SIZE = { country: 0.07, region: 0.052, city: 0.038, sea: 0.046, river
 const NAME_COLOR = { country: '#6b1d0e', region: '#3b2614', city: '#1c1a18', sea: '#15507f', river: '#18608f' };
 const NAME_TILT = 40, NAME_PPM = 1800;   // градус; canvas px / метр (тод)
 const NAME_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-const ARROW_DUR = 1.2;    // сум ургах хугацаа (сек) — самбар, ширээ хоёуланд ижил (сум бүрт def.dur)
+const ARROW_DUR = 1.2;    // сум ургах хугацаа (сек) — босоо самбарт (сум бүрт def.dur)
+const MOVE_SPEED = 0.15;  // ширээн дээр арми, онгоц явах хурд (м/сек, ширээний хэмжээгээр; шалан дээр хамт томорно)
+const MOVER_SCALE = 1.8;  // js/movers.js-ийн загварын хэмжээ (морьтон ~6 см, жагсаал ~13 см, жонк ~12 см)
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const easeOutBounce = (t) => { const n = 7.5625, d = 2.75; if (t < 1 / d) return n * t * t; if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75; if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375; return n * (t -= 2.625 / d) * t + 0.984375; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -228,8 +231,8 @@ export class MapBoard {
     for (const s of [-1, 1]) { const k = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.04, 16), gold); k.rotation.z = Math.PI / 2; k.position.x = s * 0.52; roller.add(k); }
     roller.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     top.add(roller);
-    const arrows = new THREE.Group(), pins = new THREE.Group(), labels = new THREE.Group(); top.add(arrows, pins, labels);   // 3D сум, хотын тэмдэг, шошго (_update3D)
-    g.userData = { kind: 'table', top, map, roller, D, arrows, arrowMap: new Map(), pins, pinMap: new Map(), labels, labelMap: new Map() };
+    const arrows = new THREE.Group(), pins = new THREE.Group(), labels = new THREE.Group(); top.add(arrows, pins, labels);   // зам + арми/онгоц, хотын тэмдэг, шошго (_update3D)
+    g.userData = { kind: 'table', top, map, roller, D, arrows, trackMap: new Map(), pins, pinMap: new Map(), labels, labelMap: new Map() };
     this._buildNames(g.userData);
     return g;
   }
@@ -339,54 +342,78 @@ export class MapBoard {
     return H.d[(y * H.w + x) * 4] / 255;
   }
 
-  // Ширээний сум: газрын зургийн дээгүүр агаараар нумарч нисэх хоолой (from -> to). Эхнээсээ үзүүр рүүгээ урсаж ургана
-  // (самбарынхтай ижил: def.dur эсвэл ARROW_DUR сек), үзүүрт нь конус; бүрэн зурагдсаны дараа гэрэлт бөмбөлөг сумын дагуу дахин дахин гүйнэ.
-  // Оргилын өндөр = хэвтээ уртын 0.35 (5–35 см), def.lift-ээр өөрчилнө. Газрын зураг дээр сүүдэр нь тусна.
-  _makeArrow3D(u, def) {
-    const S = this._tablePt(u, ...def.from), E = this._tablePt(u, ...def.to);
-    const d = Math.hypot(E.x - S.x, E.z - S.z), top = Math.max(S.y, E.y) + clamp(d * 0.35, 0.05, 0.35) * (def.lift ?? 1);
-    const C = new THREE.Vector3((S.x + E.x) / 2, 2 * top - (S.y + E.y) / 2, (S.z + E.z) / 2);
-    const curve = new THREE.QuadraticBezierCurve3(S, C, E);
-    const TS = 90, RS = 10, r = 0.01, col = new THREE.Color(def.color);
-    const geo = new THREE.TubeGeometry(curve, TS, r, RS, false), rim = new THREE.TubeGeometry(curve, TS, r * 1.55, RS, false);
-    const mat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.45, roughness: 0.45, transparent: true });
-    const white = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, transparent: true, opacity: 0.85 });
-    const tube = new THREE.Mesh(geo, mat), edge = new THREE.Mesh(rim, white);
-    const head = new THREE.Mesh(new THREE.ConeGeometry(r * 3.2, r * 8, 18), mat);
-    const glow = new THREE.Mesh(new THREE.SphereGeometry(r * 1.9, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, toneMapped: false }));
-    tube.castShadow = head.castShadow = true;
-    const group = new THREE.Group(); group.add(edge, tube, head, glow);
-    const up = new THREE.Vector3(0, 1, 0), tan = new THREE.Vector3();
+  // Газрын товгорын өндөр (хавтангийн орон зайд, м): бодит өндөр (задрах үед өсөх hTerrain) + гэрэлтэж өргөгдсөн улс
+  // (_drawHeights-тэй ижил: бүсийн маскийн тунгалаг байдал × hLevel). Зам, арми товгорыг дагахад.
+  _surfY(px, py) {
+    let h = (this.himg ? this.hTerrain : 0) * this._terrainAt(px, py);
+    for (const [name, R] of Object.entries(this.regions || {})) {
+      const v = this.hLevel[name]; if (!v || v < 0.005 || /Dim$/.test(name) || !R.height) continue;
+      const d = R.hd ||= { w: R.height.width, h: R.height.height, d: R.height.getContext('2d').getImageData(0, 0, R.height.width, R.height.height).data };
+      const x = clamp(Math.round(px / this.IW * d.w), 0, d.w - 1), y = clamp(Math.round(py / this.IH * d.h), 0, d.h - 1);
+      h += v * d.d[(y * d.w + x) * 4 + 3] / 255;
+    }
+    return 0.004 + this.table.relief * Math.min(1, h);
+  }
+
+  // Сум, замын оронд (багшийн хүсэлтээр, 2026-12-15): газрын зураг дээгүүр цагаан тасархай зам ба түүгээр явах тухайн
+  // үеийн армийн жижиг загвар (морин цэрэг, туг), усан онгоц, тэмээн жин (def.unit, js/movers.js).
+  //   Сум (arrow): арми эхнээсээ хүрэх газар руугаа давхиж (урт/MOVE_SPEED, 1.6–6 сек), тэнд тугаа намируулан зогсоно;
+  //   зам нь армийн араас зурагдана. Зам (route) ба def.loop: онгоц, жин эхнээс нь дахин дахин явна (худалдаа үргэлжилнэ).
+  _makeTrack3D(u, def, kind) {
+    const raw = kind === 'arrow' ? this._arc(def, 1) : def.path, px = [raw[0]];
+    for (let i = 1; i < raw.length; i++) {   // ~6 px (≈7 мм) алхамтай болгоно — товгорыг дагана
+      const [x0, y0] = raw[i - 1], [x1, y1] = raw[i], n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / 6));
+      for (let k = 1; k <= n; k++) px.push([x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n]);
+    }
+    const pts = px.map(([x, y]) => this._tablePt(u, x, y)), cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+    const L = cum.at(-1) || 1e-3, loop = def.loop ?? kind === 'route';
+    const T = clamp(L / MOVE_SPEED, loop ? 2.5 : 1.6, loop ? 10 : 6), CYC = T + 1.2;
+    const path = makeDashPath(pts, cum), mover = makeMover(def.unit);
+    const group = new THREE.Group(); group.add(path.mesh); if (mover) group.add(mover.group);
+    const at = (d) => {   // замын d (м) дээрх цэг: газрын зургийн px ба хавтангийн x, z
+      d = clamp(d, 0, L); let i = 1; while (i < cum.length - 1 && cum[i] < d) i++;
+      const f = (d - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1), A = pts[i - 1], B = pts[i];
+      return { px: px[i - 1][0] + (px[i][0] - px[i - 1][0]) * f, py: px[i - 1][1] + (px[i][1] - px[i - 1][1]) * f, x: A.x + (B.x - A.x) * f, z: A.z + (B.z - A.z) * f };
+    };
     return {
       group,
-      set(p, al, after) {
-        const n = Math.max(1, Math.round(p * TS));
-        geo.setDrawRange(0, n * RS * 6); rim.setDrawRange(0, n * RS * 6);
-        const tp = n / TS, pt = curve.getPoint(tp); curve.getTangent(tp, tan);
-        head.position.copy(pt).addScaledVector(tan, r * 3); head.quaternion.setFromUnitVectors(up, tan); head.visible = p > 0.03;
-        mat.opacity = al; white.opacity = 0.85 * al; glow.material.opacity = al;
-        glow.visible = after > 0;
-        if (glow.visible) { const ph = (after / 1.6) % 1; glow.position.copy(curve.getPoint(ph)); glow.scale.setScalar(0.5 + 0.7 * Math.sin(ph * Math.PI)); }
+      set: (age, al, now) => {
+        path.heights((i) => this._surfY(px[i][0], px[i][1]) + 0.0035);
+        let d, moving, pop = 1;
+        if (!loop) { const k = clamp(age / T, 0, 1); d = ease(k) * L; moving = k < 1; path.reveal(d / L); }
+        else {
+          const c = age % CYC; d = Math.min(1, c / T) * L; moving = c < T; path.reveal(age / T);
+          pop = Math.min(1, c / 0.3, c < T ? 1 : Math.max(0, 1 - (c - T) / 0.4));
+        }
+        path.set(al, now);
+        if (!mover) return;
+        const P = at(d), A = at(d - 0.008), B = at(d + 0.008), yA = this._surfY(A.px, A.py), yB = this._surfY(B.px, B.py);
+        const g = mover.group, sc = MOVER_SCALE * pop * ease(al);
+        g.visible = sc > 0.002; if (!g.visible) return;
+        g.position.set(P.x, this._surfY(P.px, P.py) + 0.0006, P.z);
+        g.rotation.set(0, Math.atan2(-(B.z - A.z), B.x - A.x), clamp(Math.atan2(yB - yA, Math.hypot(B.x - A.x, B.z - A.z) || 1), -0.35, 0.35));
+        g.scale.setScalar(sc);
+        mover.update(now, moving);
       },
-      dispose() { [geo, rim, head.geometry, glow.geometry].forEach((x) => x.dispose()); [mat, white, glow.material].forEach((x) => x.dispose()); },
+      dispose() { path.dispose(); mover?.dispose(); },
     };
   }
 
-  // Хүрээ бүрт: идэвхтэй сум, хот (this.els) бүрт ширээн дээр 3D сум, тэмдэг үүсгэж/шинэчилж, алга болсныг устгана
+  // Хүрээ бүрт: идэвхтэй сум, зам, хот (this.els) бүрт ширээн дээр зам + арми/онгоц, тэмдэг үүсгэж/шинэчилж, алга болсныг устгана
   _update3D(now) {
     const cfg = this.content, show = !this.closing && this.k > 0.98;
     for (const g of this.rigs) {
       const u = g.userData; if (u.kind !== 'table') continue;
-      for (const [name, A] of u.arrowMap) {
-        if (!show || A.content !== cfg || !this.els.has('arrow:' + name)) { A.group.removeFromParent(); A.dispose(); u.arrowMap.delete(name); }
+      for (const [k, A] of u.trackMap) {
+        if (!show || A.content !== cfg || !this.els.has(k)) { A.group.removeFromParent(); A.dispose(); u.trackMap.delete(k); }
       }
-      for (const e of show ? this.els.values() : []) {   // (хуйлагдах үед доорх тэмдгүүдийг ч устгана)
-        if (e.kind !== 'arrow' || now < e.t0) continue;
-        const def = cfg.arrows?.[e.name]; if (!def) continue;
-        let A = u.arrowMap.get(e.name);
-        if (!A) { A = this._makeArrow3D(u, def); A.content = cfg; u.arrows.add(A.group); u.arrowMap.set(e.name, A); }
-        const dur = def.dur || ARROW_DUR;   // самбарын хавтгай сумтай ижил хугацаа
-        A.set(ease((now - e.t0) / dur), this._alpha(e, now), now - e.t0 - dur);
+      for (const [k, e] of show ? this.els : []) {   // (хуйлагдах үед доорх тэмдгүүдийг ч устгана)
+        if ((e.kind !== 'arrow' && e.kind !== 'route') || now < e.t0) continue;
+        const def = (e.kind === 'arrow' ? cfg.arrows : cfg.routes)?.[e.name]; if (!def) continue;
+        let A = u.trackMap.get(k);
+        if (!A) { A = this._makeTrack3D(u, def, e.kind); A.content = cfg; u.arrows.add(A.group); u.trackMap.set(k, A); }
+        A.set(now - e.t0, this._alpha(e, now), now);
       }
       // Хот, улсын тэмдэглэгээ (ring = нийслэл/улс, pulse = хот): дээрээс буун үсэрч тогтох 3D тэмдэг (pin).
       // Нэг цэгт нэг тэмдэг; нэг зураг авалтад олон хот бол 0.08 сек зайтай дараалан буна.
@@ -623,14 +650,14 @@ export class MapBoard {
     }
     if (this.table) {
       const rects = [];
-      this._paint(this.tctx, this.tcanvas, 0, 0, IW, IH, 1, now, { noArrows: true, noLabels: true, rects, base: this.timg });
+      this._paint(this.tctx, this.tcanvas, 0, 0, IW, IH, 1, now, { noArrows: true, noRoutes: true, noLabels: true, rects, base: this.timg });
       this.ttex.needsUpdate = true;
       this._drawHeights(dt, rects);
     }
   }
 
   // Газрын зургийн (sx, sy, sw, sh) хэсгийг canvas руу зурж, дээр нь одоогийн элементүүдийг (бүс, хот, сум, зам, шошго) зурна
-  // opts.noArrows: сумыг зурахгүй (ширээн дээр 3D-ээр); opts.rects: шошго, тугны хүрээг цуглуулна (доорх товгорыг тэгшлэх)
+  // opts.noArrows / noRoutes: сум, замыг зурахгүй (ширээн дээр 3D-ээр); opts.rects: шошго, тугны хүрээг цуглуулна (доорх товгорыг тэгшлэх)
   _paint(ctx, cv, sx, sy, sw, sh, z, now, opts = {}) {
     const { img } = this, cfg = this.content, CWc = cv.width, CH = cv.height, s = CWc / sw;
     const P = (p) => [(p[0] - sx) * s, (p[1] - sy) * s];
@@ -639,7 +666,7 @@ export class MapBoard {
     const order = ['dim', 'glow', 'route', 'arrow', 'ring', 'pulse', 'label', 'banner'];
     const els = [...this.els.values()].sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind));
     for (const e of els) {
-      if (opts.noArrows && e.kind === 'arrow') continue;
+      if ((opts.noArrows && e.kind === 'arrow') || (opts.noRoutes && e.kind === 'route')) continue;
       if (opts.noLabels && (e.kind === 'label' || e.kind === 'banner')) continue;
       const al = this._alpha(e, now);
       if (al <= 0) continue;

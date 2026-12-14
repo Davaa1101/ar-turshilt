@@ -177,33 +177,39 @@
     },
     "arrows": {
       "north": {
+        "unit": {"type": "army", "side": "tang"},
         "from": [1136, 344],
         "to": [1118, 139],
         "color": "#1f4fbf"
       },
       "west": {
+        "unit": {"type": "army", "side": "tang"},
         "from": [936, 284],
         "to": [26, 206],
         "color": "#c62828",
         "dur": 1.8
       },
       "korea": {
+        "unit": {"type": "army", "side": "tang"},
         "from": [1536, 374],
         "to": [1671, 246],
         "color": "#1b7a3a"
       },
       "india": {
+        "unit": {"type": "army", "side": "tang"},
         "from": [1276, 604],
         "to": [596, 824],
         "color": "#d9730d",
         "dur": 1.5
       },
       "annam": {
+        "unit": {"type": "army", "side": "tang"},
         "from": [1411, 704],
         "to": [1196, 864],
         "color": "#d9730d"
       },
       "turkBack": {
+        "unit": {"type": "army", "side": "turk"},
         "from": [1118, 139],
         "to": [1130, 300],
         "color": "#c62828"
@@ -211,6 +217,7 @@
     },
     "routes": {
       "silk": {
+        "unit": {"type": "caravan"},
         "path": [
           [1176, 387],
           [1036, 244],
@@ -223,6 +230,7 @@
         "dur": 5
       },
       "sea": {
+        "unit": {"type": "ship"},
         "path": [
           [1411, 703],
           [1376, 844],
@@ -233,6 +241,7 @@
         "dur": 4.5
       },
       "canal": {
+        "unit": {"type": "boat"},
         "path": [
           [1513, 395],
           [1450, 345],
@@ -334,31 +343,37 @@
       },
       "arrows": {
         "tangutArrow": {
+          "unit": {"type": "army", "side": "tangut"},
           "from": [114, 184],
           "to": [292, 292],
           "color": "#d9730d"
         },
         "khitanArrow": {
+          "unit": {"type": "army", "side": "khitan"},
           "from": [712, 136],
           "to": [597, 312],
           "color": "#1f4fbf"
         },
         "seaH": {
+          "loop": true, "unit": {"type": "ship"},
           "from": [694, 519],
           "to": [884, 594],
           "color": "#0f6f80"
         },
         "seaF": {
+          "loop": true, "unit": {"type": "ship"},
           "from": [667, 656],
           "to": [882, 792],
           "color": "#0f6f80"
         },
         "seaG": {
+          "loop": true, "unit": {"type": "ship"},
           "from": [499, 769],
           "to": [654, 916],
           "color": "#0f6f80"
         },
         "jinArrow": {
+          "unit": {"type": "army", "side": "jin"},
           "from": [924, 44],
           "to": [545, 352],
           "color": "#1f4fbf",
@@ -367,6 +382,7 @@
       },
       "routes": {
         "flee": {
+          "loop": false, "unit": {"type": "army", "side": "song"},
           "path": [
             [535, 395],
             [620, 455],
