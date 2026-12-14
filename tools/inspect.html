@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<title>Загвар шалгах</title>
+<style>body { margin: 0; background: #20242b; color: #ddd; font: 12px system-ui, sans-serif; } canvas { display: block; }</style>
+</head>
+<body>
+<!-- Хөгжүүлэлтийн хэрэгсэл: загварыг олон талаас, ойроос шалгах хуудас (хувцас, гар, ханцуйн алдааг хайхад).
+     tools/inspect.html?m=zhao  → консолоос:
+       await sheet([{ yaw: 0 }, { yaw: 90, target: [0.5, 0.9, 0], dist: 0.6 }, ...], { cols: 3, w: 420, h: 520 })  → dataURL (contact sheet)
+     Харагдац: yaw (градус, 0 = урдаас, 90 = дүрийн зүүн талаас), el (дээрээс), dist (м), target [x, y, z] (м, y = өндөр),
+     anim (нэр), t (сек), mouth (0..1), bg. Гэрэлтүүлэг сайттай ойролцоо. -->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const q = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setClearColor(0x8f98a6); document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f9a, 2.0));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(2, 4, 3); scene.add(sun);
+const gltf = await new GLTFLoader().loadAsync(`../models/${q.get('m') || 'zhao'}.glb?v=${Date.now()}`);
+const root = gltf.scene; scene.add(root);
+const mixer = new THREE.AnimationMixer(root);
+const actions = Object.fromEntries(gltf.animations.map((a) => [a.name, mixer.clipAction(a)]));
+const mouth = root.getObjectByName('Mouth'), mouth0 = mouth?.scale.y;
+const cam = new THREE.PerspectiveCamera(32, 1, 0.01, 50);
+function shot({ yaw = 0, el = 0, dist = 3.4, target = [0, 0.95, 0], anim = null, t = 0, mouthOpen = 0, w = 420, h = 520 } = {}) {
+  Object.values(actions).forEach((a) => a.stop());
+  if (anim && actions[anim]) { actions[anim].play(); mixer.setTime(t); } else mixer.setTime(0);
+  if (mouth) mouth.scale.y = mouth0 + mouthOpen * 1.05;
+  renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+  const y = THREE.MathUtils.degToRad(yaw), e = THREE.MathUtils.degToRad(el), T = new THREE.Vector3(...target);
+  cam.position.set(T.x + Math.sin(y) * Math.cos(e) * dist, T.y + Math.sin(e) * dist, T.z + Math.cos(y) * Math.cos(e) * dist); cam.lookAt(T);
+  renderer.render(scene, cam);
+  return renderer.domElement;
+}
+window.sheet = async (views, { cols = 3, w = 420, h = 520, q = 0.88 } = {}) => {
+  const rows = Math.ceil(views.length / cols), c = document.createElement('canvas'); c.width = cols * w; c.height = rows * h;
+  const x = c.getContext('2d');
+  views.forEach((v, i) => {
+    x.drawImage(shot({ ...v, w, h }), (i % cols) * w, Math.floor(i / cols) * h);
+    x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect((i % cols) * w, Math.floor(i / cols) * h, 150, 18);
+    x.fillStyle = '#fff'; x.font = '12px sans-serif'; x.fillText(v.label || `yaw ${v.yaw ?? 0} el ${v.el ?? 0}` + (v.anim ? ` ${v.anim}@${v.t}` : ''), (i % cols) * w + 4, Math.floor(i / cols) * h + 13);
+  });
+  return c.toDataURL('image/jpeg', q);
+};
+window.__v = { THREE, scene, root, gltf, mixer, actions, shot, renderer };
+document.title = 'ready';
+</script>
+</body>
+</html>
