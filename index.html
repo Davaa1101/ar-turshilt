@@ -153,7 +153,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Narrator } from './js/narrator.js';
-import { MapBoard } from './js/mapboard.js?v=13';
+import { MapBoard } from './js/mapboard.js?v=14';
 import { PropStand } from './js/props.js?v=12';
 import { EvidenceBoard } from './js/evidence.js?v=4';
 import { BgMusic } from './js/music.js?v=2';
@@ -182,6 +182,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.setClearColor(0x000000, 0);
 renderer.shadowMap.enabled = true;
+renderer.localClippingEnabled = true;   // шалан дээрх газрын зураг шалны доороос ургаж гарахад доорх хэсгийг таслана (js/mapboard.js)
 renderer.xr.enabled = true;
 
 const scene = new THREE.Scene();
@@ -539,7 +540,8 @@ function mapAt(i) {
 // Одоогийн өгүүлбэрт харгалзах зураг авалт (segment-д shots байхгүй бол өмнөх segment-ийн сүүлчийнх)
 function boardShot() {
   const L = narrator.lesson, cue = narrator.cue();
-  if (!cue || !cue.started) return { key: 'idle', shot: { view: 'full' }, content: L.map };
+  if (!cue || !cue.started) return { key: 'idle', shot: { view: 'full' }, content: L.map, down: true };   // эхлээгүй: шалан доор
+  if (narrator.seg >= L.segments.length) return { key: 'end', shot: {}, content: mapAt(L.segments.length - 1), down: true };   // дууссан: шалан доош буцна
   const content = mapAt(cue.seg);
   for (let i = cue.seg; i >= 0; i--) {
     const sh = L.segments[i].shots;

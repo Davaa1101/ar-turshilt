@@ -35,6 +35,7 @@ const MOVER_SCALE = 1.8;  // js/movers.js-ийн загварын хэмжээ (
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const easeOutBounce = (t) => { const n = 7.5625, d = 2.75; if (t < 1 / d) return n * t * t; if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75; if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375; return n * (t -= 2.625 / d) * t + 0.984375; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const _cn = new THREE.Vector3(), _cp = new THREE.Vector3();
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const RULES = {
   // ногоон (Тан улсын үндсэн нутаг) ба хүрэн ягаан (эзэлсэн нутаг) будгийг өнгөөр нь ялгана
@@ -175,9 +176,10 @@ export class MapBoard {
   }
   removeRig(g) { (g.userData.parts || [g]).forEach((p) => this.rigs.delete(p)); g.removeFromParent(); }
 
-  // Шалан дээрх том газрын зураг (AR: Quest шил, утас): ширээг width м өргөн болтол томруулж, хавтанг шалны түвшинд
-  // буулгана — сум, хотын тэмдэг, нэрс, товгор бүгд хамт томорно. Хөл, хөндлөвч, зузаан хавтан нуугдаж, лакан хүрээ нь
-  // шалан дээрх хашлага болно. Зургийн арын ирмэг дүрүүдээс back м урагш (сурагчид руу). Сурагчид зураг дотор алхаж үзнэ.
+  // Шалан дээрх том газрын зураг (2026-12-15-аас бүх горимд): ширээг width м өргөн болтол томруулж, хавтанг шалны түвшинд
+  // буулгана — сум, хотын тэмдэг, нэрс, товгор бүгд хамт томорно. Хөл, хавтан, улаан хүрээ, хөх даавуу, өнхрөх мод нуугдана
+  // (багшийн хүсэлтээр). Зураг задрахын оронд шалны доороос ургаж гарч, хаагдахдаа буцаж шалан доош орно (_applyRig);
+  // шалны доорх хэсгийг clippingPlanes-ээр таслана (renderer.localClippingEnabled). Зургийн арын ирмэг дүрүүдээс back м урагш.
   setFloor(rig, on, { width = 4, back = 0.3 } = {}) {
     const t = this.table; if (!t) return;
     for (const g of rig?.userData?.parts || []) {
@@ -187,8 +189,21 @@ export class MapBoard {
       g.position.set(t.x, on ? 0.012 - S * t.height : 0, on ? back + t.depth * S / 2 : t.z);
       g.userData.top.rotation.x = on ? 0 : THREE.MathUtils.degToRad(t.tilt);
       g.children.forEach((c) => { if (c.isMesh) c.visible = !on; });   // хөл, хөндлөвч
-      g.userData.top.children.forEach((c) => { if (c.userData.slab) c.visible = !on; });
+      g.userData.top.children.forEach((c) => { if (c.userData.slab || c.userData.frame) c.visible = !on; });
       g.userData.floor = on;
+      const m = g.userData.map.material;
+      m.clippingPlanes = on ? [g.userData.clip] : null; m.clipShadows = on; m.needsUpdate = true;
+    }
+    this._setK(this.k);
+  }
+  _floorOn() { for (const g of this.rigs) if (g.userData.floor) return true; return false; }
+  // Шалны хавтгай (дэлхийн орон зайд): тайзны (рингийн эцэг) y = 0.005 м, дээш харсан — доорх хэсэг харагдахгүй
+  _updateClip() {
+    for (const g of this.rigs) {
+      const u = g.userData; if (!u.floor || !u.clip) continue;
+      const P = g.parent || g; P.updateWorldMatrix(true, false);
+      _cn.set(0, 1, 0).transformDirection(P.matrixWorld); _cp.set(0, 0.005, 0).applyMatrix4(P.matrixWorld);
+      u.clip.setFromNormalAndCoplanarPoint(_cn, _cp);
     }
   }
 
@@ -205,11 +220,12 @@ export class MapBoard {
     const top = new THREE.Group(); top.position.set(0, t.height, Dh / 2); top.rotation.x = tilt; g.add(top);
     const mk = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; return o; };
     const slab = mk(new THREE.BoxGeometry(W, 0.05, D), wood, 0, -0.025, -D / 2); slab.userData.slab = true; top.add(slab);
-    top.add(mk(new THREE.BoxGeometry(W - 0.06, 0.004, D - 0.06), sea, 0, 0.001, -D / 2));   // зургийн доорх даавуу
+    const frame = (o) => { o.userData.frame = true; top.add(o); };   // хүрээ, даавуу: шалан дээр нуугдана (setFloor)
+    frame(mk(new THREE.BoxGeometry(W - 0.06, 0.004, D - 0.06), sea, 0, 0.001, -D / 2));   // зургийн доорх даавуу
     for (const s of [-1, 1]) {   // хүрээ (ирмэгийн лакан хашлага), булангийн алтан тэмдэг
-      top.add(mk(new THREE.BoxGeometry(W, 0.03, 0.035), lac, 0, 0.015, s > 0 ? -0.0175 : -D + 0.0175));
-      top.add(mk(new THREE.BoxGeometry(0.035, 0.03, D), lac, s * (W / 2 - 0.0175), 0.015, -D / 2));
-      for (const zz of [-0.0175, -D + 0.0175]) top.add(mk(new THREE.BoxGeometry(0.05, 0.036, 0.05), gold, s * (W / 2 - 0.0175), 0.017, zz));
+      frame(mk(new THREE.BoxGeometry(W, 0.03, 0.035), lac, 0, 0.015, s > 0 ? -0.0175 : -D + 0.0175));
+      frame(mk(new THREE.BoxGeometry(0.035, 0.03, D), lac, s * (W / 2 - 0.0175), 0.015, -D / 2));
+      for (const zz of [-0.0175, -D + 0.0175]) frame(mk(new THREE.BoxGeometry(0.05, 0.036, 0.05), gold, s * (W / 2 - 0.0175), 0.017, zz));
     }
     // хөл: хавтангийн доод талаас шал хүртэл босоо
     const under = (x, zl) => new THREE.Vector3(x, -0.05, zl).applyEuler(top.rotation).add(top.position);
@@ -234,7 +250,7 @@ export class MapBoard {
     roller.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     top.add(roller);
     const arrows = new THREE.Group(), pins = new THREE.Group(), labels = new THREE.Group(); top.add(arrows, pins, labels);   // зам + арми/онгоц, хотын тэмдэг, шошго (_update3D)
-    g.userData = { kind: 'table', top, map, roller, D, arrows, trackMap: new Map(), pins, pinMap: new Map(), labels, labelMap: new Map() };
+    g.userData = { kind: 'table', top, map, roller, D, arrows, trackMap: new Map(), clip: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), pins, pinMap: new Map(), labels, labelMap: new Map() };
     this._buildNames(g.userData);
     return g;
   }
@@ -629,6 +645,11 @@ export class MapBoard {
     const u = g.userData, kk = Math.max(0.002, k);
     if (u.kind === 'table') {
       const z0 = -u.D / 2 - this.tD / 2;   // зургийн арын ирмэг (хавтангийн голд багтаасан)
+      if (u.floor) {   // шалан дээр: бүтэн зураг шалны доороос ургаж гарна (k = 0 бол уулын оройгоос ч доор)
+        u.map.scale.set(this.tW, 1, this.tD); u.map.position.set(0, 0.004 - (1 - k) * (this.table.relief + 0.03), z0);
+        u.roller.visible = false;
+        return;
+      }
       u.map.scale.set(this.tW, 1, this.tD * kk); u.map.position.set(0, 0.004, z0);
       u.roller.scale.x = this.tW + 0.04; u.roller.children.slice(1).forEach((c) => { c.scale.y = 1 / (this.tW + 0.04); });   // бариулын хэмжээ хэвээр
       u.roller.position.set(0, 0.03, z0 + this.tD * kk + 0.03 * (1 - kk));
@@ -644,8 +665,9 @@ export class MapBoard {
     const e = ease(k), kk = Math.max(0.002, e);
     this.rigs.forEach((g) => this._applyRig(g, e));
     this.tex.repeat.set(1, kk); this.tex.offset.set(0, 1 - kk);
-    this.htex.repeat.set(1, kk); this.htex.offset.set(0, 1 - kk);
-    this.ttex.repeat.set(1, kk); this.ttex.offset.set(0, 1 - kk);
+    const tk = this._floorOn() ? 1 : kk;   // шалан дээр зураг задрахгүй (бүтнээрээ өснө)
+    this.htex.repeat.set(1, tk); this.htex.offset.set(0, 1 - tk);
+    this.ttex.repeat.set(1, tk); this.ttex.offset.set(0, 1 - tk);
   }
 
   // ---------- Зураг авалт ----------
@@ -672,10 +694,13 @@ export class MapBoard {
     for (const [k, w] of want) if (!this.els.has(k)) this.els.set(k, { ...w, t0: now + w.delay, out: null });
   }
 
-  // dt: секунд; sel: { shot, key }; playing: хичээл тоглож байгаа эсэх
+  // dt: секунд; sel: { shot, key, content, down }; playing: хичээл тоглож байгаа эсэх.
+  // sel.down (хичээл дуусах эсвэл эхэнд нь буцах үед, index.html boardShot): зураг 1.2 сек-д шалан доош буцаж орно.
   update(dt, sel, playing) {
     if (!this.cfg || !this.img || !this.rigs.size) return;
     const now = performance.now() / 1000;
+    this._updateClip();
+    if (sel?.down && this.open) { this.open = false; this._downT = now; this._downK = this.k; }
     if (sel?.content) this.switchTo(sel.content);
     if (this.closing) {   // хуйлж байна (1 сек), дуусмагц шинэ зураг тавьж дахин задална
       const c = this.closing;
@@ -688,8 +713,9 @@ export class MapBoard {
       if (this.table) this._update3D(now);
       return;
     }
-    if (playing && !this.open) { this.open = true; this._openT = now; }
+    if (playing && !sel?.down && !this.open) { this.open = true; this._openT = now - this.k * 1.8; }   // доош орж байсан бол тэр өндрөөс
     if (this.open && this.k < 1) this._setK(Math.min(1, (now - this._openT) / 1.8));   // бодит цагаар (удаан төхөөрөмжид ч 1.8 сек)
+    else if (!this.open && this.k > 0 && this._downT != null) this._setK(Math.max(0, this._downK * (1 - (now - this._downT) / 1.2)));
     if (sel) this.setShot(sel.shot, sel.key);
     if (this.table) this._update3D(now);
     if (now - this._drawn < 1 / 30) return;   // 30 fps хангалттай
