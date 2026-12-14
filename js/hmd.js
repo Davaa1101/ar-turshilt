@@ -74,7 +74,7 @@ export class HMD {
     const st_ = this.board?.cfg?.board?.stage, cx_ = st_ ? (st_[0] + st_[1]) / 2 : 1.1, w_ = st_ ? st_[1] - st_[0] + 1 : 5;   // тайзны гол, өргөн (хоёр дүртэй үед илүү өргөн)
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(w_, 3).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.3 }));
     shadow.position.x = cx_; shadow.receiveShadow = true; this.stage.add(shadow);
-    // Хадмал: газрын зургийн доор (самбартай бол), эс бөгөөс дүрийн хажууд
+    // Заавар самбар (ярианы хадмалгүй — багшийн хүсэлтээр): хичээл тоглоогүй үед л товчны тайлбар, ангийн төлөв
     const b = this.board?.cfg?.board, tb = this.board?.table;
     this.caption = textPanel(2.0, 0.56);   // 2 мөр хадмал + 2 мөр товчны тайлбар
     this.caption.position.set(b ? b.x || 0 : 0.9, 0.55, (b ? b.z || 0 : 0) + 0.08);
@@ -135,9 +135,13 @@ export class HMD {
     this.instr.visible = true; this._instrSnap = true;
   }
 
+  // Ярианы хадмал гаргахгүй (багшийн хүсэлтээр 2026-12-15): тоглож байхад самбар нуугдана; зогссон, дууссан, эхлээгүй
+  // үед л юу хийхийг (A товч, ангийн төлөв) товчны тайлбартай харуулна.
   setCaption(st, status = '') {
     if (!this.caption || !st) return;
-    const s = st.sentences?.[Math.max(0, st.activeSentence)] || '';
+    this.caption.visible = !st.playing;
+    if (st.playing) return;
+    const s = st.ended ? 'Хичээл дууслаа.' : this.classMode ? 'Багш түр зогсоосон.' : 'Түр зогссон. A товч дарвал үргэлжилнэ.';
     const foot = status || (this.classMode ? 'Багш удирдаж байна · X: эд зүйл байрлуулах · Y: дахин тохируулах · Гох: үзмэрийн хэрэглээг үзэх, жад шидэх · Хажуу товч: гартаа барих'
       : 'A: ярих / зогсох · B: дараах · X: эд зүйл байрлуулах · Y: дахин тохируулах · Гох: үзмэрийн хэрэглээг үзэх, жад шидэх · Хажуу товч: гартаа барих');
     const idle = this.classMode ? 'Багш хичээлийг эхлүүлэхийг хүлээж байна…' : 'A товч дарвал Ли Юань ярьж эхэлнэ.';

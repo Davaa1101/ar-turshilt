@@ -57,16 +57,9 @@
 
   #mv { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
 
-  /* Хичээлийн хадмал ба удирдлага */
+  /* Хичээлийн удирдлага (ярианы хадмалыг багшийн хүсэлтээр 2026-12-15-нд бүрмөсөн хассан) */
   #lesson { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 8px; pointer-events: auto; }
   #lesson[hidden] { display: none; }
-  #cap { background: rgba(0,0,0,.62); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-    border-radius: 16px; padding: 10px 14px; max-height: 22vh; overflow-y: auto; font-size: 1.05rem; line-height: 1.5; }
-  #cap .lh { font-weight: 700; color: #ffcf7a; margin-bottom: 4px; font-size: .95rem; }
-  #cap .lh.on { color: #fff; background: rgba(239,107,44,.55); border-radius: 6px; padding: 0 4px; display: inline-block; }
-  #cap .s { transition: background .2s, color .2s; border-radius: 4px; }
-  #cap .s.on { background: rgba(239,107,44,.55); color: #fff; }
-  #cap .s.dim { color: rgba(255,255,255,.72); }
   #ctrl { display: flex; align-items: center; justify-content: center; gap: 8px; }
   #ctrl button { border: 0; width: 46px; height: 46px; border-radius: 50%; font-size: 1.15rem; color: #fff; cursor: pointer;
     background: rgba(0,0,0,.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
@@ -105,7 +98,6 @@
 <div id="bottom" class="ui">
   <div id="lessonHome" style="width:100%;display:flex;justify-content:center">
     <div id="lesson" hidden>
-      <div id="cap" aria-live="polite"></div>
       <div id="ctrl">
         <button id="lPrev" aria-label="Өмнөх">⏮</button>
         <button id="lPlay">▶ Ярих</button>
@@ -157,7 +149,7 @@ import { MapBoard } from './js/mapboard.js?v=14';
 import { PropStand } from './js/props.js?v=12';
 import { EvidenceBoard } from './js/evidence.js?v=4';
 import { BgMusic } from './js/music.js?v=2';
-import { HMD, isHeadset } from './js/hmd.js?v=8';
+import { HMD, isHeadset } from './js/hmd.js?v=9';
 import { joinClass } from './js/classroom.js?v=3';
 
 const $ = (id) => document.getElementById(id);
@@ -298,14 +290,7 @@ const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>':
 const MODE_LABEL = { audio: 'Бичлэг', mn: 'Монгол хоолой', ru: 'Ойролцоо дуудлага', silent: 'Дуугүй' };
 function renderLesson(st) {
   if (!st) return;
-  // Дэлгэц багатай тул зөвхөн одоогийн өгүүлбэрийг харуулна (бичлэгтэй үед бүтэн догол мөр)
-  const cap = $('cap');
-  const body = st.activeSentence < 0 && st.mode === 'audio' && st.playing
-    ? st.sentences.map((s) => `<span class="s">${esc(s)}</span>`).join(' ')
-    : `<span class="s ${st.playing && st.activeSentence >= 0 ? 'on' : ''}">${esc(st.sentences[Math.max(0, st.activeSentence)])}</span>`;
-  const head = [st.speakerName, st.heading].filter(Boolean).join(' · ');   // хоёр дүртэй хичээлд хэн ярьж буйг
-  cap.innerHTML = (head ? `<div class="lh ${st.headingActive && st.playing ? 'on' : ''}">${esc(head)}</div>` : '') + body;
-  cap.scrollTop = 0;
+  // Ярианы хадмал (өгүүлбэрийн бичвэр) дэлгэцэнд, шилэнд гарахгүй — багшийн хүсэлтээр бүрмөсөн хассан (2026-12-15)
   $('lPlay').textContent = st.playing ? '⏸ Түр зогсоох' : st.ended ? '↻ Дахин' : st.index > 1 ? '▶ Үргэлжлүүлэх' : '▶ Ярих';
   $('lMute').textContent = st.muted ? '🔇' : '🔊';
   $('lMeta').textContent = `${st.index}/${st.total}` + (ROOM ? ` · ${CLASS_LABEL[classStatus] || ''}` : st.mode && st.playing ? ` · ${MODE_LABEL[st.mode]}` : '');
