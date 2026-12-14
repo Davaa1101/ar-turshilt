@@ -85,8 +85,7 @@
       <label><input type="checkbox" id="soundAll"> Шил, таблет бүрт дуу</label>
     </div>
     <div class="row" style="margin-top:10px;gap:22px">
-      <label><input type="checkbox" id="mapFloor"> 🗺 Газрын зургийг шалан дээр (шил, утасны AR)</label>
-      <label>Өргөн <select id="mapW"><option value="3">3 м</option><option value="4" selected>4 м</option><option value="5">5 м</option><option value="6">6 м</option></select></label>
+      <label>🗺 Шалан дээрх газрын зургийн өргөн <select id="mapW"><option value="3">3 м</option><option value="4" selected>4 м</option><option value="5">5 м</option><option value="6">6 м</option></select></label>
     </div>
   </section>
 
@@ -96,7 +95,7 @@
       <li>Шалан дээр скочоор хоёр загалмай наана: <b>A</b> — Ли Юань зогсох цэг, <b>B</b> — A-аас 2 м <b>баруун</b> тийш (сурагчдаас харахад). Газрын зургийн самбар A, B хоёрын хооронд, ард нь гарна. A-гийн <b>зүүн</b> талд ~2.3 м (Тан улсын үзмэр), A-аас баруун тийш ~5.6 м хүртэл (Жао Куанжин, Сүн улсын үзмэр) чөлөөтэй зай хэрэгтэй.</li>
       <li>Шил бүр дээр дээрх хаягийг нээж <b>«🥽 Шилээр үзэх»</b> дарна. Удирдлагаараа A тэмдэг рүү чиглүүлж гохоо, дараа нь B рүү чиглүүлж гохоо дарна. Энэ байрлал шилэнд хадгалагдана.</li>
       <li>Бүгд «байрлал тохируулсан» болмогц <b>▶ Эхлүүлэх</b> дарна. Шилнүүд дуугүй, дуу энэ төхөөрөмжөөс гарна.</li>
-      <li><b>Газрын зураг шалан дээр</b> (сонголттой): A, B шугамаас <b>урагш</b> (сурагчид руу) сонгосон өргөнтэй тэнцэх талбайг (4 м бол ~4 × 2.8 м) ширээ, сандалгүй чөлөөлнө. Сурагчид зураг дотор алхаж «Чананьд оч», «Торгоны замаар Дуньхуан хүртэл яв» зэрэг даалгавар хийнэ. Нэг удаад 8–10 сурагч дотор нь орж, гүйхгүй байх дүрэм тогтооно. Хадмал толгойн өмнө, нүдний түвшнээс дээр гарна.</li>
+      <li><b>Газрын зураг шалан дээр</b> дэлгэгдэнэ (ширээгүй): A, B шугамаас <b>урагш</b> (сурагчид руу) сонгосон өргөнтэй тэнцэх талбайг (4 м бол ~4 × 2.8 м) ширээ, сандалгүй чөлөөлнө. Сурагчид зураг дотор алхаж «Чананьд оч», «Торгоны замаар Дуньхуан хүртэл яв» зэрэг даалгавар хийнэ. Нэг удаад 8–10 сурагч дотор нь орж, гүйхгүй байх дүрэм тогтооно. Хадмал толгойн өмнө, нүдний түвшнээс дээр гарна.</li>
     </ol>
   </section>
 
@@ -117,7 +116,7 @@ import { BgMusic } from './js/music.js?v=2';
 
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
-const LESSON = q.get('lesson') || 'lessons/tangsong.json?v=25';   // index.html-ийн MODELS.liyuananim.lesson-той ижил байх ёстой (бичлэгийн цаг)
+const LESSON = q.get('lesson') || 'lessons/tangsong.json?v=26';   // index.html-ийн MODELS.liyuananim.lesson-той ижил байх ёстой (бичлэгийн цаг)
 const MODEL = q.get('m') || 'liyuananim';
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -139,7 +138,7 @@ function state() {
     if (narrator.seg >= n) t = s.clip[1];
     else if (!narrator.playing && s.clip && (t < s.clip[0] - 0.1 || t > s.clip[1] + 0.1)) t = s.clip[0];  // ⏮/⏭ дарсан
   }
-  return { type: 'state', t, playing: narrator.playing, sound: $('soundAll').checked, map: $('mapFloor').checked ? 'floor' : 'table', mapW: +$('mapW').value };
+  return { type: 'state', t, playing: narrator.playing, sound: $('soundAll').checked, map: 'floor', mapW: +$('mapW').value };
 }
 function render(st) {
   if (!st) return;
@@ -161,9 +160,9 @@ $('next').onclick = () => narrator.next();
 $('restart').onclick = () => { narrator.stop(); if (narrator._audio) narrator._audio.currentTime = 0; narrator.play(); };
 $('soundHere').onchange = () => narrator.setQuiet(!$('soundHere').checked);
 $('soundAll').onchange = () => host?.broadcast();
-// Газрын зураг шалан дээр: сонголтыг хадгалж, бүх төхөөрөмжид төлөвтэй хамт илгээнэ (секунд тутам)
-$('mapFloor').checked = lsGet('ar-turshilt-mapfloor') === '1'; $('mapW').value = lsGet('ar-turshilt-mapw') || '4';
-$('mapFloor').onchange = $('mapW').onchange = () => { lsSet('ar-turshilt-mapfloor', $('mapFloor').checked ? '1' : '0'); lsSet('ar-turshilt-mapw', $('mapW').value); host?.broadcast(); };
+// Газрын зураг үргэлж шалан дээр: өргөнийг хадгалж, бүх төхөөрөмжид төлөвтэй хамт илгээнэ (секунд тутам)
+$('mapW').value = lsGet('ar-turshilt-mapw') || '4';
+$('mapW').onchange = () => { lsSet('ar-turshilt-mapw', $('mapW').value); host?.broadcast(); };
 $('recal').onclick = () => host?.send({ type: 'recalibrate' });
 $('newCode').onclick = () => { lsSet('ar-turshilt-room', String(1000 + Math.floor(Math.random() * 9000))); location.href = location.pathname; };
 

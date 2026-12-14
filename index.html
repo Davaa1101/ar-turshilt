@@ -120,7 +120,7 @@
     <button id="centerBtn" class="btn ghost" hidden aria-label="Голлуулах">⌖ Голлуулах</button>
     <a id="markerLink" class="btn ghost" href="marker.html" hidden style="text-decoration:none">🖼 Зураг таних</a>
     <button id="joinBtn" class="btn ghost" hidden>👥 Ангид нэгдэх</button>
-    <button id="mapBtn" class="btn ghost" hidden>🗺 Газрын зураг: ширээн дээр</button>
+    <button id="mapBtn" class="btn ghost" hidden>🗺 Газрын зураг: 4 м</button>
   </div>
 </div>
 
@@ -218,7 +218,7 @@ const MODELS = {
   // Хичээл «Тан, Сүн улс» (lessons/tangsong.json): эхлээд Ли Юань, дараа нь самбарын нөгөө талаас Жао Куанжин ярина;
   // яригч солигдоход газрын зураг хуйлагдаж, Сүн улсын зураг задарна
   // Урд нь 3D ширээн газрын зураг (lesson.map.table), Жао Куанжины хажууд Сүн улсын нээлтүүд эргэдэг тавцан дээр (lesson.props, js/props.js)
-  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=25' },
+  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy8', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=26' },
   // Жао Куанжин (Сүн улсыг үндэслэгч): дүрийн хуудаснаас Hunyuan3D-2mv + зурагнаас текстур, гарын ястай; малгайн урт далавчийг Blender-т нэмсэн
   // hidden: дээд цэсэнд харагдахгүй (хичээлийн lesson.cast-д л ашиглана) — багшийн хүсэлтээр «Жао Куанжин» товчийг хассан (2026-12-10)
   zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=7', dist: 3.6, height: 1.85, look: 0.5, hidden: true },
@@ -361,9 +361,9 @@ function showJoin() {
 }
 $('joinBtn').onclick = () => (ROOM ? leaveRoom() : showJoin());
 $('joinBtn').hidden = !MODELS[current]?.lesson;   // хичээлтэй хуудсанд л
-// «🗺»: ганцаараа шилээр үзэхэд газрын зургийг шалан дээр ↔ ширээн дээр (дарах бүрт: ширээ → шал 4 м → шал 5 м → ширээ)
+// «🗺»: ганцаараа шилээр үзэхэд шалан дээрх газрын зургийн өргөн (дарах бүрт: 3 → 4 → 5 м → 3 м)
 $('mapBtn').hidden = !MODELS[current]?.lesson || !!ROOM || !isHeadset();
-$('mapBtn').onclick = () => { if (!mapMode.floor) setMapMode(true, 4); else if (mapMode.width < 5) setMapMode(true, 5); else setMapMode(false); };
+$('mapBtn').onclick = () => setMapMode(mapMode.width < 3.5 ? 4 : mapMode.width < 4.5 ? 5 : 3);
 if (ROOM) {
   try { localStorage.setItem(LAST_ROOM_KEY, ROOM); } catch { /* хувийн цонх */ }
   $('joinBtn').textContent = `👥 Анги: ${ROOM} ✕`; $('joinBtn').title = 'Ангиас гарах';
@@ -374,7 +374,7 @@ if (ROOM) {
       if (!narrator.lesson?.audio) return;
       narrator.setQuiet(!m.sound);
       narrator.syncTo(m.t + (m.playing ? (m.lat ?? 0.08) : 0), !!m.playing);   // сүлжээний саатлыг нөхнө (шууд ~0.08 сек, сервер: ping-ээр хэмжсэн)
-      if (m.map) setMapMode(m.map === 'floor', m.mapW);   // багш газрын зургийг шалан дээр / ширээн дээр тавина
+      if (m.mapW) setMapMode(m.mapW);   // багшийн сонгосон шалны газрын зургийн өргөн (хуучин хуудасны map: "table"-ийг үл тооно)
     },
     onCommand: (m) => {
       if (m.type === 'recalibrate') hmd?.recalibrate();
@@ -406,27 +406,28 @@ async function setupLesson(id) {
 const board = new MapBoard();
 let camRig = null;
 const xrRigs = [];
-// Газрын зураг шалан дээр (зөвхөн AR — Quest шил, утас): ширээг томруулж шалан дээр дэлгэнэ, сурагчид дотор нь алхаж үзнэ
-// (js/mapboard.js setFloor). Ангийн горимд багшийн хуудас удирдана (state.map, state.mapW), ганцаараа бол «🗺» товч
-// эсвэл ?map=floor&mapw=4. Компьютерийн 3D харагдацад ширээ хэвээр.
-const MAP_KEY = 'ar-turshilt-map';
+// Газрын зураг үргэлж шалан дээр (багшийн хүсэлтээр 2026-12-15-аас ширээ хэрэггүй): ширээний хэсгийг томруулж шалан дээр
+// дэлгэнэ, сурагчид дотор нь алхаж үзнэ (js/mapboard.js setFloor). AR-д (Quest шил, утас) өргөнийг ангийн горимд багшийн
+// хуудас (state.mapW), ганцаараа бол «🗺» товч эсвэл ?mapw=4 тохируулна. Компьютер, утасны 3D харагдацад 4 м (DESK_MAP_W),
+// камер дээрээс харна (lesson.map.board.eye / lookY / lookZ / viewDist).
+const MAP_KEY = 'ar-turshilt-map', DESK_MAP_W = 4;
 let mapMode = (() => {
-  const q = new URLSearchParams(location.search);
-  if (q.get('map')) return { floor: q.get('map') === 'floor', width: +q.get('mapw') || 4 };
-  try { const m = JSON.parse(localStorage.getItem(MAP_KEY)); if (m && typeof m.floor === 'boolean') return m; } catch { /* */ }
-  return { floor: false, width: 4 };
+  const w = +new URLSearchParams(location.search).get('mapw');
+  if (w) return { floor: true, width: w };
+  try { const m = JSON.parse(localStorage.getItem(MAP_KEY)); if (m && +m.width) return { floor: true, width: +m.width }; } catch { /* */ }
+  return { floor: true, width: 4 };
 })();
-function setMapMode(floor, width = mapMode.width) {
+function setMapMode(width = mapMode.width) {
   width = Math.min(6, Math.max(2.5, +width || 4));
-  if (floor === mapMode.floor && width === mapMode.width) return;
-  mapMode = { floor, width };
+  if (width === mapMode.width) return;
+  mapMode = { floor: true, width };
   try { localStorage.setItem(MAP_KEY, JSON.stringify(mapMode)); } catch { /* хувийн цонх */ }
-  xrRigs.forEach((r) => board.setFloor(r, floor, { width }));
+  xrRigs.forEach((r) => board.setFloor(r, true, { width }));
   updateMapBtn();
 }
 function updateMapBtn() {
   const b = document.getElementById('mapBtn'); if (!b) return;
-  b.textContent = mapMode.floor ? `🗺 Газрын зураг: шалан дээр (${mapMode.width} м)` : '🗺 Газрын зураг: ширээн дээр';
+  b.textContent = `🗺 Газрын зураг: ${mapMode.width} м`;
 }
 updateMapBtn();
 const boardCfg = () => (MODELS[current].lesson && narrator.lesson?.__url === MODELS[current].lesson ? narrator.lesson.map : null);
@@ -520,6 +521,7 @@ async function syncBoard() {
   try { await board.load(cfg); } catch { setHint('Газрын зургийг ачаалж чадсангүй.'); return; }
   if (boardCfg() !== cfg || camRig) return;
   camRig = board.createRig();
+  board.setFloor(camRig, true, { width: DESK_MAP_W });   // шалан дээр (ширээгүй)
   stageG.add(camRig);
   if (narrator.lesson.props) { props.load(narrator.lesson.props); props.setLayout(loadLayout()); propRig = props.createRig(); stageG.add(propRig); }
   if (narrator.lesson.evidence) { evidence.load(narrator.lesson.evidence); evRig = evidence.createRig(); stageG.add(evRig); }
@@ -610,7 +612,7 @@ function applyOrientation() {
 }
 
 const DROP = 1.3; // утас шалнаас ойролцоогоор ийм өндөрт байна гэж үзнэ
-// Ширээн газрын зурагтай хичээлд (board.eye) нүдний өндрийг өсгөж, ширээн дээрх зургийг дээрээс бага зэрэг харна (камерын горимд)
+// Газрын зурагтай хичээлд (board.eye) нүдний өндрийг өсгөж, шалан дээрх зургийг дээрээс харна (камерын горимд)
 const eyeH = () => (camRig && board.cfg?.board?.eye) || DROP;
 // Газрын зургийн самбартай үед бүхэлдээ (дүр + самбар) багтахаар холоос, илүү дээш харна
 const viewDist = () => {
@@ -636,7 +638,7 @@ function staticView() {
   camera.position.set(0, 0, 0);
   holder.position.set(0, -eyeH(), -dist);
   holder.rotation.y = 0;
-  camera.lookAt(0, -eyeH() + lookY, -dist);
+  camera.lookAt(0, -eyeH() + lookY, -dist + (camRig && board.cfg?.board?.lookZ || 0));   // lookZ: шалан дээрх зураг руу урагш
 }
 staticView();
 
@@ -877,7 +879,7 @@ async function buildStage(center) {
   if (camRig) {
     const st = stageInfo(), r = board.createRig();
     group.add(r); xrRigs.push(r);
-    if (mapMode.floor) board.setFloor(r, true, { width: mapMode.width });
+    board.setFloor(r, true, { width: mapMode.width });   // газрын зураг үргэлж шалан дээр
     if (center) group.position.x = -st.cx;
     inst.obj.rotation.y = st.yaw;
     inst.speaker = narrator.lesson?.speaker;
@@ -903,7 +905,7 @@ function clearXR() {
 
 // ---------------- Meta Quest шил (js/hmd.js) ----------------
 hmd = new HMD({
-  renderer, scene, camera, narrator, board, props, classMode: !!ROOM, getFloor: () => mapMode.floor,
+  renderer, scene, camera, narrator, board, props, classMode: !!ROOM, getFloor: () => true,
   buildStage: () => buildStage(false),
   onCalibrated: (ok) => { hmdCalibrated = ok; sendStatus(); },
   onPropsPlaced: (layout) => { saveLayout(layout); classLink?.send({ type: 'props', layout }); },   // X-ээр байрлуулсан үзмэр
