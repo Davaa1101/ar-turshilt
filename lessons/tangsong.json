@@ -448,19 +448,17 @@
         "model": "models/props/compass.glb",
         "name": "Луужин",
         "note": "Соронзон чулуун шанагын бариул өмнө зүгийг заана",
-        "sound": "compass", "needle": {"node": "Spoon", "pivot": [0, 0, -0.035]}
+        "needle": {"node": "Spoon", "pivot": [0, 0, -0.035]}
       },
       "type": {
         "model": "models/props/movable_type.glb",
         "name": "Хөдөлгөөнт үсэг",
-        "note": "Би Шэн, 1040-өөд он: шатаасан шавар үсэг",
-        "sound": "clatter"
+        "note": "Би Шэн, 1040-өөд он: шатаасан шавар үсэг"
       },
       "jiaozi": {
         "model": "models/props/jiaozi.glb",
         "name": "Цаасан мөнгө (жяоз)",
-        "note": "1024 он: дэлхийн анхны төрийн цаасан мөнгө",
-        "sound": "note"
+        "note": "1024 он: дэлхийн анхны төрийн цаасан мөнгө"
       },
       "lance": {
         "model": "models/props/fire_lance.glb",
@@ -482,8 +480,7 @@
       "diamond": {
         "model": "models/props/diamond_sutra.glb",
         "name": "Алмазан судар",
-        "note": "868 он: он тооллотой хамгийн эртний хэвлэмэл ном",
-        "sound": "scroll"
+        "note": "868 он: он тооллотой хамгийн эртний хэвлэмэл ном"
       },
       "sancai": {
         "model": "models/props/sancai.glb?v=2",

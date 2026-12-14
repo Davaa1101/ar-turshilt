@@ -6,7 +6,7 @@
 //  2) Гартаа барьж үзэх: Quest — хажуу (барих) товч; дэлгэц — эд зүйл дээр удаан дарна (index.html).
 //  3) Унагаах: items[key].fragile бол шалан дээр хагарч хэлтэрхий болоод, дараа нь нийлж тавцан дээрээ буцна.
 import * as THREE from 'three';
-import { SOUNDS, playSound, strikeSound, thudSound, shatterSound, mendSound, rollSound, pressSound, coinTick } from './sounds.js?v=2';
+import { SOUNDS, playSound, strikeSound, shatterSound, mendSound, coinTick } from './sounds.js?v=3';
 
 const TAU = Math.PI * 2;
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
@@ -27,6 +27,8 @@ export function sfx(stand, f, ...a) {
 }
 const topY = (slot) => slot.turn.position.y;
 const msc = (slot) => slot.model?.scale.x || 1;
+// Тавцанд тавих, шалан дээр ойх: зөвхөн материалын дуутай (шаазан, хүрэл, шавар) эд зүйл зөөлөн «тог» хийнэ, бусад нь дуугүй
+const clink = (stand, it, vel = 0.3, fs = 1) => { if (SOUNDS[it?.sound]) sfx(stand, playSound, it.sound, (it.pitch ?? 1) * fs, vel); };
 const disposeTree = (o) => o.traverse((x) => { x.geometry?.dispose(); (Array.isArray(x.material) ? x.material : [x.material]).forEach((m) => m?.dispose?.()); });
 
 // ---------- Тайлбар ----------
@@ -196,7 +198,6 @@ function printDemo(stand, slot) {
     roller.visible = t > 0.4 && t < 1.95;
     roller.position.set(rx, Y + 0.018 + Math.max(0, 0.6 - t, t - 1.7) * 0.6, 0);
     cyl.rotation.z = (W / 2 - rx) / 0.018;
-    if (t > 0.6) once('roll', () => sfx(stand, rollSound, 1.1));
     if (ink) ink.color.setScalar(1 - 0.9 * smooth(r) * (1 - span(t, 8.6, 9.4)));
     // 2) цаас доош буух, 3) дэвсгэрээр дарж арчих, 4) өргөөд үзэгчид рүү эргүүлэх
     const down = smooth(span(t, 1.9, 2.4)), up = smooth(span(t, 3.2, 4.2));
@@ -205,8 +206,7 @@ function printDemo(stand, slot) {
     sheet.position.set(0, THREE.MathUtils.lerp(Y + 0.35, Y + 0.002, down) + up * (0.5 + 0.012 * Math.sin(t * 2)), up * 0.05);
     pad.visible = t > 2.4 && t < 3.1;
     pad.position.set(Math.sin((t - 2.4) * 14) * W * 0.3, Y + 0.012, Math.cos((t - 2.4) * 9) * D * 0.22);
-    if (t > 2.45) once('press', () => { sfx(stand, pressSound); front.material.map = tex; front.material.color.set(0xffffff); front.material.needsUpdate = true; });
-    if (t > 3.2) once('lift', () => sfx(stand, playSound, 'note', 1));
+    if (t > 2.45) once('press', () => { front.material.map = tex; front.material.color.set(0xffffff); front.material.needsUpdate = true; });
     front.material.opacity = back.material.opacity = 1 - span(t, 8.6, 9.3);
     return t < 9.4;
   }, dispose() { g.removeFromParent(); disposeTree(g); tex.dispose(); if (ink) ink.color.setScalar(1); } });
@@ -255,7 +255,7 @@ function sutraDemo(stand, slot) {
   const rollMat = new THREE.MeshStandardMaterial({ color: 0xd9cfb8, roughness: 0.9 });
   const roll = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, H, 20), rollMat);
   g.add(right, left, roll);
-  let paper = null, L = 1, tex = null, t = -1, rustle = 0;
+  let paper = null, L = 1, tex = null, t = -1;
   scrollTex().then((base) => {
     tex = base.clone(); tex.needsUpdate = true; L = H * base.image.width / base.image.height;
     paper = new THREE.Mesh(new THREE.PlaneGeometry(1, H).translate(-0.5, 0, 0),
@@ -273,8 +273,6 @@ function sutraDemo(stand, slot) {
     if (paper) { paper.scale.x = k * L; tex.repeat.x = k; tex.offset.x = 1 - k; }
     left.position.x = -k * L - 0.02; roll.position.x = left.position.x;
     const rr = 0.018 + 0.03 * (1 - k); roll.scale.set(rr, 1, rr);
-    if (t > 0.8 + rustle * 0.8 && rustle < 3) { rustle++; sfx(stand, playSound, 'scroll', 0.9); }
-    if (t > 9.5 && rustle === 3) { rustle++; sfx(stand, playSound, 'scroll', 1.1); }
     return t < 11.6;
   }, dispose() { g.removeFromParent(); disposeTree(g); tex?.dispose(); } });
 }
@@ -318,7 +316,6 @@ export function pickUp(stand, slot, parent, mode) {
   obj.position.copy(h.intro.p); obj.quaternion.copy(h.intro.q); obj.scale.copy(h.intro.s);
   parent.add(obj);
   slot.kick.scale.setScalar(0.001); slot.away = 'held'; slot.held = h;
-  sfx(stand, pressSound);
   return true;
 }
 export function turnHeld(slot, dyaw, dpitch) { const h = slot?.held; if (h?.mode === 'view' && h.state === 'hold') { h.yaw += dyaw; h.pitch = THREE.MathUtils.clamp(h.pitch + dpitch, -1.3, 1.3); } }
@@ -425,7 +422,7 @@ function shatter(stand, slot) {
     return { mesh, v, w, rr: d.r * mesh.scale.x * 0.35, center: d.center, delay: Math.random() * 0.35 };
   });
   h.obj.removeFromParent(); h.state = 'shards'; h.t = 0;
-  sfx(stand, shatterSound, it.sound === 'porcelain' ? 1 : 0.6);
+  sfx(stand, shatterSound, it.sound, it.pitch ?? 1);
   stand.dust(slot, hit.setY(0.02), 8);
 }
 
@@ -449,7 +446,7 @@ export function updateHeld(stand, slot, dt) {
     o.quaternion.slerpQuaternions(h.q0, pose.q, k); o.scale.lerpVectors(h.s0, pose.s, k);
     if (h.t >= h.dur) {
       if (h.tip) startFall(h, new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.9, 1.1));
-      else { finish(stand, slot, true); sfx(stand, pressSound); }
+      else { finish(stand, slot, true); clink(stand, stand.cfg.items[slot.item], 0.3); }
     }
   } else if (h.state === 'fall') {
     h.v.y -= 9.8 * dt; o.position.addScaledVector(h.v, dt);
@@ -461,7 +458,7 @@ export function updateHeld(stand, slot, dt) {
       o.position.y -= bottom;
       if (h.v.y < -0.8 && h.bounces < 3) {
         h.bounces++; h.v.y *= -0.32; h.v.x *= 0.6; h.v.z *= 0.6; h.w.multiplyScalar(0.5);
-        if (it.sound) sfx(stand, playSound, it.sound, (it.pitch ?? 1) * 0.85); else sfx(stand, thudSound);
+        clink(stand, it, 0.8, 0.85);
         stand.dust(slot, o.position.clone().setY(0.02), 3);
       } else { h.state = 'rest'; h.t = 0; }
     }
@@ -488,7 +485,7 @@ export function updateHeld(stand, slot, dt) {
         s.mesh.position.lerpVectors(s.p0, _P, k); s.mesh.position.y += Math.sin(Math.PI * k) * 0.35;
         s.mesh.quaternion.slerpQuaternions(s.q0, _Q, k); s.mesh.scale.lerpVectors(s.s0, _S, k);
       }
-      if (all) { const it = stand.cfg.items[slot.item]; finish(stand, slot, true); slot.flash = now(); sfx(stand, mendSound, it.sound); }
+      if (all) { const it = stand.cfg.items[slot.item]; finish(stand, slot, true); slot.flash = now(); sfx(stand, mendSound, it.sound, it.pitch ?? 1); }
     }
   }
 }

@@ -4,13 +4,14 @@
 //
 // lesson.props = { display: [{ item, x, z, height, radius }], items: { key: { model, name, note, scale } } }
 // segment.props = ["", "compass", ...]   өгүүлбэр бүрт тодруулах эд зүйл (хоосон = юу ч үгүй), эсвэл нэг түлхүүр
-// items[key].sound = "porcelain" | "pottery" | "bronze" | "clatter" | "note" | "scroll" | "compass" — гохоо дарах / товшиход
-//   материалынх нь дуу гарч, эд зүйл бага зэрэг доргино (strike). items[key].pitch = дууны өндрийг үржүүлэх (том баримал = нам).
+// items[key].sound = "porcelain" | "pottery" | "bronze" — гохоо дарах / товшиход материалынх нь цохих дуу гарна
+//   (strike). Дуугүй эд зүйл ч бага зэрэг доргино. items[key].pitch = дууны өндрийг үржүүлэх (том баримал = нам).
+//   Цаас, үсэг, луужингийн шуугиан маягийн дууг багшийн хүсэлтээр хассан (2026-12-15, js/sounds.js).
 // items[key].needle = { node, pivot } — луужингийн шанага: тавцан эргэхэд ч бариул нь үргэлж өмнө зүг (+Z, үзэгчид рүү) заана;
 //   товшиход шанага эргэлдэж, дахин өмнө зүгт тогтоно.
 import * as THREE from 'three';
-import { playSound, fireSound } from './sounds.js?v=2';
-import { DEMOS, pickUp, putBack, dropHeld, turnHeld, zoomHeld, cancelHeld, updateHeld } from './exhibits.js?v=3';
+import { playSound, fireSound } from './sounds.js?v=3';
+import { DEMOS, pickUp, putBack, dropHeld, turnHeld, zoomHeld, cancelHeld, updateHeld } from './exhibits.js?v=4';
 
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const AUTO_SPIN = 0.35;   // рад/сек
@@ -255,8 +256,9 @@ export class PropStand {
   strike(slot) {
     const it = this.cfg?.items[slot.item];
     if (it?.fire) return this.launch(slot);   // галт жад: товшиход шидэгдэнэ
-    if (!it?.sound) return false;
-    slot.wob = performance.now() / 1000;
+    if (!it) return false;
+    slot.wob = performance.now() / 1000;   // доргио (дуугүй эд зүйлд ч)
+    if (!it.sound) return false;
     try {
       const ctx = this.getCtx?.();
       if (ctx) { if (ctx.state === 'suspended') ctx.resume?.().catch?.(() => {}); playSound(ctx, it.sound, it.pitch ?? 1); }
