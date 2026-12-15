@@ -65,9 +65,25 @@ export class HMD {
       requiredFeatures: ['local-floor'], optionalFeatures: ['anchors', 'hand-tracking', 'hit-test'] });
     this.session = session; this.active = true;
     const { renderer, scene } = this;
+    // Удирдлагыг setSession-ээс ӨМНӨ үүсгэнэ: three.js эхний inputsourceschange (session эхлэхэд шууд ирдэг) үйл явдлаар
+    // зөвхөн аль хэдийн үүссэн getController(i)-д удирдлага оноодог — хойно үүсгэвэл Quest-ийн удирдлага огт холбогдохгүй,
+    // туяа гарахгүй, гох дарахад юу ч болохгүй (A, B тохируулга хийх боломжгүй) байсан. Удирдлагын туяа, шалан дээрх цэг:
+    this.ctrls = [0, 1].map((i) => {
+      const c = renderer.xr.getController(i);   // three.js нэг объектыг дахин өгдөг тул сонсогчийг дуусахад салгана
+      const ray = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]),
+        new THREE.LineBasicMaterial({ color: 0x7fe0ff }));
+      ray.visible = false; c.add(ray);
+      const h = { connected: (e) => { c.userData.src = e.data; }, disconnected: () => { c.userData.src = null; }, select: () => this._onSelect(c),
+        selectstart: () => this._grabStart(c), selectend: () => this._grabEnd(c),
+        squeezestart: () => this._holdStart(c), squeezeend: () => this._holdEnd(c) };
+      for (const [k, f] of Object.entries(h)) c.addEventListener(k, f);
+      c.userData.ray = ray; c.userData.h = h;
+      scene.add(c);
+      return c;
+    });
+    session.addEventListener('end', () => this._cleanup());
     renderer.xr.setReferenceSpaceType('local-floor');
     await renderer.xr.setSession(session);
-    session.addEventListener('end', () => this._cleanup());
 
     // Дүр + самбар: A цэг = дүрийн хөл, A→B = самбар руу (баруун)
     this.stage = new THREE.Group(); this.stage.matrixAutoUpdate = false; this.stage.visible = false; scene.add(this.stage);
@@ -85,20 +101,6 @@ export class HMD {
     this.stage.add(this.caption); this.capHome = this.caption.position.clone();
     // Заавар: толгойн өмнө зөөлөн дагаж явна
     this.instr = textPanel(1.0, 0.36); scene.add(this.instr); this.instr.visible = false;
-    // Удирдлагын туяа, шалан дээрх цэг
-    this.ctrls = [0, 1].map((i) => {
-      const c = renderer.xr.getController(i);   // three.js нэг объектыг дахин өгдөг тул сонсогчийг дуусахад салгана
-      const ray = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]),
-        new THREE.LineBasicMaterial({ color: 0x7fe0ff }));
-      ray.visible = false; c.add(ray);
-      const h = { connected: (e) => { c.userData.src = e.data; }, disconnected: () => { c.userData.src = null; }, select: () => this._onSelect(c),
-        selectstart: () => this._grabStart(c), selectend: () => this._grabEnd(c),
-        squeezestart: () => this._holdStart(c), squeezeend: () => this._holdEnd(c) };
-      for (const [k, f] of Object.entries(h)) c.addEventListener(k, f);
-      c.userData.ray = ray; c.userData.h = h;
-      scene.add(c);
-      return c;
-    });
     // Дүр + самбарын голд (нарны сүүдрийн хүрээг энд төвлөрүүлнэ)
     this.center = new THREE.Object3D(); this.center.position.set(cx_, 0, 0); this.stage.add(this.center);
     const ring = (r, col) => new THREE.Mesh(new THREE.RingGeometry(r * 0.75, r, 40).rotateX(-Math.PI / 2),
@@ -114,8 +116,23 @@ export class HMD {
     // Өмнө хадгалсан бэхэлгээ байвал сэргээнэ
     const uuid = lsGet(LS_KEY);
     if (uuid && session.restorePersistentAnchor) {
-      try { this.anchor = await session.restorePersistentAnchor(uuid); this._placed(true); return; }
-      catch { lsSet(LS_KEY, null); }
+      // Өөр өрөө, Quest-ийн хил хязгаар шинэчлэгдсэн бол сэргээх нь удаан хүлээлгэж эсвэл байрлалгүй бэхэлгээ өгдөг —
+      // 5 сек-ийн дотор олдохгүй бол мартаад A, B-ээр шинээр тохируулна (өмнө нь энд гацаж, заавар ч гарахгүй байсан).
+      this._instr('Өмнөх байрлалыг хайж байна…', 'Өмнө тохируулсан газрыг өрөөнөөс хайж байна. Удаан бол Y товч дарж шинээр тохируулна уу.');
+      try {
+        const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000));
+        const a = await Promise.race([session.restorePersistentAnchor(uuid), timeout]);
+        if (!this.active) return;
+        if (this.state == null) {   // хайж байх зуур Y дарж шинээр тохируулаагүй бол
+          this.anchor = a; this.restoredAt = performance.now(); this._placed(true);
+          this._instr('Өмнөх байрлал', 'Өмнө тохируулсан газартаа гарлаа. Өөр газар тавих бол Y товч дарж дахин тохируулна уу.', 6000);
+        }
+        return;
+      } catch {
+        lsSet(LS_KEY, null);
+        try { session.deletePersistentAnchor?.(uuid).catch(() => {}); } catch { /* */ }
+        if (!this.active || this.state != null) return;
+      }
     }
     this.recalibrate();
   }
@@ -124,12 +141,13 @@ export class HMD {
 
   recalibrate() {
     if (!this.active) return;
-    this.state = 'A'; this.pA = null; this.markA.visible = false;
+    this.state = 'A'; this.pA = null; this.markA.visible = false; this.restoredAt = 0;
     this._instr('Тохируулга 1/2', 'Удирдлагаа шалан дээрх A тэмдэг (дүр зогсох цэг) рүү чиглүүлээд гохоо дарна уу.');
     this.onCalibrated?.(false);
   }
 
-  _instr(title, body) {
+  _instr(title, body, ms = 0) {
+    this._instrUntil = ms ? performance.now() + ms : 0;
     if (!body) { this.instr.visible = false; return; }
     drawPanel(this.instr, { title, body, size: 44 });
     this.instr.visible = true; this._instrSnap = true;
@@ -226,7 +244,7 @@ export class HMD {
     this._instr();
     this.markA.visible = false; this.reticle.visible = false;
     this.ctrls.forEach((c) => { c.userData.ray.visible = false; });
-    this.stage.visible = true;
+    this.shown = true;
     this.inst?.play?.(500);
     this.onCalibrated?.(true);
     this.onPlaced?.(restored);
@@ -254,8 +272,17 @@ export class HMD {
     }
     // Бэхэлгээний байрлал (Quest өрөөний зурагтай тулгаж бага зэрэг засдаг тул хүрээ бүрт уншина)
     let m = null;
-    if (this.anchor) { const pose = frame.getPose(this.anchor.anchorSpace, ref); if (pose) m = pose.transform.matrix; }
+    if (this.anchor) {
+      const pose = frame.getPose(this.anchor.anchorSpace, ref);
+      if (pose) { m = pose.transform.matrix; this.restoredAt = 0; (this.staticMatrix ||= new THREE.Matrix4()).fromArray(m); }   // түр алдвал сүүлийн байрлалдаа
+    }
+    if (this.restoredAt && !m && !this.staticMatrix && performance.now() - this.restoredAt > 4000) {
+      // хадгалсан бэхэлгээ энэ өрөөнд олдсонгүй — мартаад A, B-ээр дахин тохируулна (тайз хөлд чинь гарч ирэхгүй)
+      this.restoredAt = 0; this.anchor = null; this.shown = false; this.stage.visible = false; lsSet(LS_KEY, null); this.recalibrate(); return;
+    }
+    if (this.instr.visible && this._instrUntil && performance.now() > this._instrUntil) this._instr();
     if (m) this.stage.matrix.fromArray(m); else if (this.staticMatrix) this.stage.matrix.copy(this.staticMatrix);
+    this.stage.visible = this.shown && !!(m || this.staticMatrix);   // байрлал мэдэгдэхгүй бол хөл дор чинь гарахгүй
     this.stage.matrixWorldNeedsUpdate = true;
 
     // Тохируулгын үед: туяа, шалан дээрх цэг. Байрлуулсны дараа: үзмэрийн эд зүйл рүү заасан бол туяа
@@ -368,7 +395,7 @@ export class HMD {
     for (const o of [this.stage, this.instr, this.reticle, this.markA, this.caption, ...(this.ctrls || [])]) o?.removeFromParent();
     if (this.carry) { this.props?.cancelCarry(this.carry.slot); this.carry = null; }
     if (this.held) { this.props?.cancelHeld(this.held.slot); this.held = null; }
-    this.anchor = null; this.staticMatrix = null; this.pending = null; this.state = null; this.grab = null; this.props?.release();
+    this.anchor = null; this.staticMatrix = null; this.pending = null; this.state = null; this.shown = false; this.restoredAt = 0; this.grab = null; this.props?.release();
     this.onEnd?.();
   }
 }
