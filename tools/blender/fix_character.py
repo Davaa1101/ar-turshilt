@@ -1,6 +1,6 @@
 # Хоёр хааны (Ли Юань, Жао Куанжин) загварын гар, ханцуй, хувцас, амыг засна — process_trellis.py-ийн гаргасан GLB-д
 # дараа нь ажиллуулна. ЗААВАЛ анхны (засаагүй) GLB-ээс: .cache/chars/*_before.glb.
-#   blender -b --factory-startup -P tools/blender/fix_character.py -- --in .cache/chars/zhao_before.glb --out models/zhao.glb --clean-arms 1 --clean-sides 0.9
+#   blender -b --factory-startup -P tools/blender/fix_character.py -- --in .cache/chars/zhao_before.glb --out models/zhao.glb --clean-arms 1 --clean-sides 0.9 --hand-thick 1.22
 #   blender -b --factory-startup -P tools/blender/fix_character.py -- --in .cache/chars/liyuan_before.glb --out models/liyuan-anim.glb
 # 1) Ханцуйн амсар: хуучин гарыг тасалсан газрын урагдсан ирмэг, дотор үлдсэн хуучин гарын бөөм, унжсан хэлтэрхийг
 #    бөмбөлөг бүсээр тайрч, шинэ ирмэгийг гөлгөршүүлээд дотогш хонхойсон бараан «ханцуйн дотор» гадаргуугаар битүүлнэ
@@ -9,8 +9,9 @@
 #    дээлийн үндсэн өнгө рүү уусгана — олон зургийн тусгалаас үүссэн саарал дөрвөлжин толбо, шатласан зураасыг арилгана
 #    (нугалаа нь 3D хэлбэрийн гэрэл сүүдрээр харагдана). Ханцуйн амсрын орчмын хуучин гарын өнгийг үргэлж будна.
 #    Зөвхөн дээлийн өнгөтэй текселийг уусгадаг тул бүс, зах, хээ хэвээр; --keep-lines / --line-lum бол нугалааны зураас ч үлдэнэ.
-# 3) Гар: хуучин «бээлий» гарыг устгаж, ханцуйн нээлхийнээс гарсан шинэ гар: хавтгай алга, өөр өөр урттай хуруу,
-#    гарын ар нь урагш (үзэгчид рүү), эрхий хуруу бие рүүгээ (лавлах зурагтай адил). Hand ясандаа хатуу залгагдана.
+# 3) Гар (hand_model.py): хуучин «бээлий» гарыг устгаж, ханцуйн нээлхийнээс гарсан шинэ гар — шууны үзүүр, алга, тайван атийсан
+#    хуруунууд, хумс нэг тор. Хажуудаа тайван унжина: алга бие рүүгээ, эрхий хуруу урагш. Hand ясандаа хатуу залгагдана;
+#    гар өргөгдөхөд сайт (js/hands.js) бугуйгаар эргүүлж алгыг дээш харуулна.
 # 4) Ам: нүүрнээс урагш цухуйсан хавтгай дискийг устгаж, нүүрний гадаргууг дагасан наалтаар солино:
 #    «Mouth» — амны хөндий (бараан), гадаргуунаас 1.2 мм; дээд ирмэгээрээ (амны шугам) нээгдэнэ (scale.y);
 #    «LipLower» — доод уруул; index.html-ийн updateMouth эрүүний тэнхлэгийг (2.2 см дээш, 7.5 см хойш) тойруулж доош эргүүлнэ.
@@ -26,11 +27,12 @@ ap.add_argument("--hand-scale", type=float, default=1.0)
 ap.add_argument("--lip", default="0.66,0.40,0.36", help="уруулын өнгө (sRGB 0..1)")
 ap.add_argument("--clean-arms", type=float, default=0.0, help="ханцуйн текстурыг дээлийн үндсэн өнгө рүү уусгах хэмжээ (0..1)")
 ap.add_argument("--clean-sides", type=float, default=0.0, help="их биеийн хажуу тийш харсан гадаргууг уусгах хэмжээ (0..1)")
-ap.add_argument("--hand-in", type=float, default=0.5, help="гарын хэвтээ чиглэлд ханцуйн нээлхийн чиглэлийн эзлэх хувь (үлдсэн нь ясны чиглэл)")
 ap.add_argument("--hand-up", type=float, default=0.35, help="шуу нээлхийн төвөөс дээд ирмэг рүү хэдэн хувьд нэвтрэх (0 = төв, 1 = дээд ирмэг)")
 ap.add_argument("--hand-out", type=float, default=0.05, help="бугуй нээлхийнээс хэдэн метр гарах")
 ap.add_argument("--cuff-weights", action="store_true", help="ханцуйн нээлхийн орчмыг шууны ясанд жинлэж, жинг гөлгөршүүлнэ")
-ap.add_argument("--hand-tilt", type=float, default=36, help="хуруунууд босоо доош чиглэлээс хэдэн градус гадагш хазайх")
+ap.add_argument("--hand-thick", type=float, default=1.0, help="гарын өргөн, зузаан, хурууны бүдүүний үржигч (махлаг гар > 1)")
+ap.add_argument("--hand-drop", type=float, default=0.35, help="гар шууны чиглэлээс босоо доош чиглэл рүү хэдэн хувь унжих (бугуй тайван)")
+ap.add_argument("--palm-back", type=float, default=20, help="алга бие рүү харсан байрлалаас хэдэн градус арагш эргэх (0 = яг бие рүү)")
 ap.add_argument("--arms-top", type=float, default=0, help="--clean-arms-ыг энэ өндрөөс (м) доош л хэрэглэнэ (мөрний хээг хамгаална); 0 = хүзүү хүртэл")
 ap.add_argument("--low-z", type=float, default=0, help="энэ өндрөөс доош --clean-sides ар тал руу харсан гадаргууд ч үйлчилнэ (хормойн зураас)")
 ap.add_argument("--hem-z", type=float, default=0.16, help="--clean-sides-ийн доод хязгаар (гутлыг хамгаална)")
@@ -330,28 +332,16 @@ print(f"[fix] texture: arms/cuffs {n_a} faces, sides {n_s} faces, {int((Wtot > 0
 # ---------- 3. Гар ----------
 from mathutils.bvhtree import BVHTree
 BVH = BVHTree.FromPolygons([tuple(MW @ v.co) for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
-# Гар бүр хоёр объект: «Arm_L/R» — шууны үзүүр (ханцуйн нээлхийнээс гарч бугуйд хүрнэ; ForeArm ясанд), «Hand_L/R» — алга,
-# хуруунууд (Hand ясанд; бугуйн үе = Hand ясны эх). Хэсгүүд (алга, хуруу бүр) тусдаа битүү биетүүд, бие биедээ шигдэнэ.
-def rotv(vec, axis, ang):
-    axis = axis.normalized(); return vec * math.cos(ang) + axis.cross(vec) * math.sin(ang) + axis * axis.dot(vec) * (1 - math.cos(ang))
-
-def finish(obj, name, bone):
-    """Гөлгөршүүлж, арьсны материал + нимгэн бор хүрээ шугам (эргүүлсэн нормальтай бүрхүүл) өгч, ясанд залгана."""
-    bpy.ops.object.select_all(action="DESELECT"); obj.select_set(True); bpy.context.view_layer.objects.active = obj
-    obj.name = name; obj.data.name = name
-    bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.mesh.normals_make_consistent(inside=False); bpy.ops.object.mode_set(mode="OBJECT")
-    ss = obj.modifiers.new("sub", "SUBSURF"); ss.levels = 1; bpy.ops.object.modifier_apply(modifier=ss.name)
-    obj.data.materials.clear(); obj.data.materials.append(skin_mat); obj.data.materials.append(line_mat)
-    for poly in obj.data.polygons: poly.material_index = 0; poly.use_smooth = True
-    so = obj.modifiers.new("line", "SOLIDIFY"); so.thickness = 0.0009; so.offset = 1.0; so.use_flip_normals = True
-    so.material_offset = 1; so.use_rim = False; bpy.ops.object.modifier_apply(modifier=so.name)
-    mw = obj.matrix_world.copy(); obj.parent = rig; obj.parent_type = "BONE"; obj.parent_bone = bone; obj.matrix_world = mw
-    return obj
-
-def mesh_obj(name, verts, faces):
-    m = bpy.data.meshes.new(name); m.from_pydata([tuple(v) for v in verts], [], faces); m.update()
-    o = bpy.data.objects.new(name, m); scene.collection.objects.link(o); return o
+# Гар бүр нэг объект «Hand_L/R» (tools/blender/hand_model.py): шууны үзүүр (ханцуйн нээлхийнээс гарна) + алга + атийсан хуруунууд
+# + хумс. Hand ясанд хатуу залгагдана; объектын эх нь бугуйд, шууны тэнхлэг дээр — сайт (index.html updateHands) гар өргөгдөх
+# тусам гарыг энэ тэнхлэгээр эргүүлж алгыг дээш харуулдаг (шуу ханцуйн дотор байрандаа эргэнэ).
+import os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hand_model
+_sb = next(n for n in skin_mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"); _sc = _sb.inputs["Base Color"].default_value[:3]
+nail_mat = bpy.data.materials.new("Nail"); nail_mat.use_nodes = True; nail_mat.use_backface_culling = True
+_nb = next(n for n in nail_mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+_nb.inputs["Base Color"].default_value = (*[c * 0.72 + x * 0.28 for c, x in zip(_sc, (1.0, 0.80, 0.76))], 1); _nb.inputs["Roughness"].default_value = 0.32
 
 # Бугуйн байрлал: ясны үзүүр ханцуйн нээлхийн дээд ирмэгээс гадна байж болдог (яс, ханцуйн тор яг таардаггүй) тул шууг
 # нээлхийн төвөөс дээд ирмэг рүү --hand-up хувьд нэвтрүүлнэ. Хоёр нээлхий өөр өндөрт таслагдсан бол доод талынхыг дээш
@@ -368,14 +358,14 @@ for side, s in SIDES:
     for nm in ("Hand_", "Arm_"):
         old = bpy.data.objects.get(nm + side)
         if old: bpy.data.objects.remove(old)
-    S_ = SLEEVE[side]; nl, bdir, head = S_["n"], S_["bdir"], S_["head"]
-    # гарын тэнхлэгүүд: A = бугуй → хуруу (хэвтээ чиглэл нь нээлхий + ясны чиглэлийн дундаж, босоогоос --hand-tilt°),
-    # C = алганы тал (арагш — гарын ар урагш, үзэгчид рүү харна), V = эрхий хурууны тал (бие рүү)
-    hz = nl * a.hand_in + bdir * (1 - a.hand_in); hz.z = 0; hz.normalize()
-    A = (hz * math.sin(math.radians(a.hand_tilt)) + Vector((0, 0, -1)) * math.cos(math.radians(a.hand_tilt))).normalized()
-    C = Vector((0, 1, 0)); C = (C - A * C.dot(A)).normalized()
-    V = Vector((-s, 0, 0)); V = (V - A * V.dot(A) - C * V.dot(C)).normalized()
-    wrist = S_["q"] + bdir * a.hand_out; S = a.hand_scale         # нээлхийгээр нэвтэрсэн цэгээс ясны чиглэлээр --hand-out м
+    S_ = SLEEVE[side]; bdir = S_["bdir"]
+    # гарын тэнхлэгүүд: A = бугуй → хуруу (шууны чиглэлээс --hand-drop хувиар босоо доош унжина — бугуй тайван),
+    # C = алганы тал (бие рүү, --palm-back° арагш эргэсэн), V = эрхий хурууны тал (урагш) — гар хажуудаа тайван унжсан байдал
+    A = (bdir * (1 - a.hand_drop) + Vector((0, 0, -1)) * a.hand_drop).normalized()
+    C = Vector((-s, 0, 0)) * math.cos(math.radians(a.palm_back)) + Vector((0, 1, 0)) * math.sin(math.radians(a.palm_back))
+    C = (C - A * C.dot(A)).normalized(); V = A.cross(C)
+    if V.y > 0: V = -V
+    wrist = S_["q"] + bdir * a.hand_out                              # нээлхийгээр нэвтэрсэн цэгээс ясны чиглэлээр --hand-out м
     # шууны ханцуйн доторх урт: бугуйнаас ясны эсрэг чиглэлд туяа — эхлээд «ханцуйн дотор» аяганы гадаргууг (d1), цаашлаад
     # ханцуйн гадна ханыг (d2) онодог. Шуу аяганы ард 3 см орж дуусна (агаарт тасрахгүй), гэхдээ ханцуйг цоолж гарахгүй.
     h1 = BVH.ray_cast(wrist, -bdir)
@@ -383,63 +373,12 @@ for side, s in SIDES:
         h2 = BVH.ray_cast(h1[0] - bdir * 0.002, -bdir)
         inside = h1[3] + (min(0.03, 0.55 * h2[3]) if h2[0] is not None else 0.03)
     else: inside = a.hand_out + 0.06
-    S_["inside"] = inside
-    def P(aa, vv, cc): return wrist + A * (aa * S) + V * (vv * S) + C * (cc * S)
-    # --- алга: бага зэрэг дөрвөлжин эллипсоид, бугуй тал руугаа нарийсна
-    pbm = bmesh.new(); bmesh.ops.create_uvsphere(pbm, u_segments=20, v_segments=12, radius=1.0)
-    pv = []
-    for v in pbm.verts:
-        x, y, z = (math.copysign(abs(c) ** 0.72, c) for c in v.co)   # z = урт (A), x = өргөн (V), y = зузаан (C)
-        t = (z + 1) / 2                                              # 0 = бугуй, 1 = хурууны үе
-        pv.append(P(0.043 + z * 0.056, x * 0.037 * (0.78 + 0.22 * t), y * 0.0125 * (0.9 + 0.1 * t) + 0.001))
-    pbm.verts.index_update()
-    palm = mesh_obj("Palm", pv, [[v.index for v in f.verts] for f in pbm.faces]); pbm.free()
-    # --- хуруунууд: Skin modifier-ийн тусдаа гинжнүүд (салаалсан арагт давхцсан салаанууд урвуу нүүр үүсгэдэг)
-    pts_, rad_, edges_, roots_ = [], [], [], []
-    def add(p, r, parent=None):
-        pts_.append(p); rad_.append(r * S * 1.15); i = len(pts_) - 1   # Subdivision гөлгөршүүлэхэд нарийсдагийг нөхнө
-        if parent is not None: edges_.append((parent, i))
-        else: roots_.append(i)
-        return i
-    # (хурууны үеийн байрлал a, V дагуу, 3 үений урт, суурийн радиус, сарвайлт° — + = эрхий хурууны тал руу)
-    for a0, vv, segs, r0, fan in ((0.090, 0.0245, (0.034, 0.021, 0.017), 0.0083, 6), (0.094, 0.0085, (0.037, 0.023, 0.018), 0.0086, 1.5),
-                                  (0.092, -0.0075, (0.035, 0.022, 0.017), 0.0081, -3), (0.085, -0.023, (0.027, 0.017, 0.014), 0.0072, -8)):
-        prev = add(P(a0 - 0.03, vv * 0.9, 0.0), r0)                  # алган дотроос эхэлнэ
-        d = (A * math.cos(math.radians(fan)) + V * math.sin(math.radians(fan))).normalized()
-        p, r = P(a0, vv, 0.001), r0; prev = add(p, r0, prev)
-        for sl, curl in zip(segs, (10, 16, 12)):
-            d = rotv(d, d.cross(C), math.radians(curl))              # алганы тал руу нугална
-            p = p + d * (sl * S); r *= 0.9; prev = add(p, r, prev)
-    d = (A * math.cos(math.radians(30)) + V * math.sin(math.radians(30))).normalized()   # эрхий хуруу
-    d = (d * math.cos(math.radians(26)) + C * math.sin(math.radians(26))).normalized()
-    prev = add(P(0.012, 0.012, 0.003), 0.0125); p = P(0.03, 0.029, 0.006); prev = add(p, 0.012, prev); r = 0.0108
-    for sl, curl in ((0.03, 8), (0.024, 14), (0.018, 12)):
-        d = (d * math.cos(math.radians(curl)) + C * math.sin(math.radians(curl))).normalized()
-        p = p + d * (sl * S); r *= 0.88; prev = add(p, r, prev)
-    hm = bpy.data.meshes.new("Fingers"); hm.from_pydata([tuple(x) for x in pts_], edges_, []); hm.update()
-    ho = bpy.data.objects.new("Fingers", hm); scene.collection.objects.link(ho)
-    bpy.ops.object.select_all(action="DESELECT"); ho.select_set(True); bpy.context.view_layer.objects.active = ho
-    sk = ho.modifiers.new("skin", "SKIN"); sk.branch_smoothing = 0.0
-    sv = hm.skin_vertices[0].data
-    for i, r in enumerate(rad_): sv[i].radius = (r, r); sv[i].use_root = i in roots_
-    bpy.ops.object.modifier_apply(modifier=sk.name)
-    bpy.ops.object.select_all(action="DESELECT"); palm.select_set(True); ho.select_set(True)
-    bpy.context.view_layer.objects.active = ho; bpy.ops.object.join()
-    hand = finish(bpy.context.active_object, "Hand_" + side, "Hand." + side)
-    # --- шууны үзүүр: зууван огтлолтой, бугуй руугаа нарийссан хоолой; бугуйн үзүүр бөөрөнхий (алган дотор орно)
-    Vf = (V - bdir * V.dot(bdir)).normalized(); Cf = bdir.cross(Vf)
-    if Cf.dot(C) < 0: Cf = -Cf
-    N = 18; rings = []
-    t_in = -inside
-    for t, rv, rc in ((t_in, 0.031, 0.026), (t_in / 2, 0.029, 0.0235), (-0.03, 0.0265, 0.0195), (0.0, 0.0255, 0.0185), (0.012, 0.021, 0.015), (0.02, 0.012, 0.009)):
-        rings.append([wrist + bdir * (t * S) + Vf * (math.cos(math.tau * k / N) * rv * S) + Cf * (math.sin(math.tau * k / N) * rc * S) for k in range(N)])
-    av = [p for r_ in rings for p in r_] + [wrist + bdir * (t_in * S), wrist + bdir * (0.024 * S)]
-    af = [[i * N + k, i * N + (k + 1) % N, (i + 1) * N + (k + 1) % N, (i + 1) * N + k] for i in range(len(rings) - 1) for k in range(N)]
-    c0i, c1i = len(rings) * N, len(rings) * N + 1
-    af += [[(k + 1) % N, k, c0i] for k in range(N)] + [[(len(rings) - 1) * N + k, (len(rings) - 1) * N + (k + 1) % N, c1i] for k in range(N)]
-    arm = finish(mesh_obj("Arm", av, af), "Arm_" + side, "ForeArm." + side)
-    print(f"[fix] hand {side}: wrist {tuple(round(x, 3) for x in wrist)} dir {tuple(round(x, 2) for x in A)} forearm {tuple(round(x, 2) for x in bdir)} "
-          f"faces {len(hand.data.polygons)} + {len(arm.data.polygons)}; bone head is {(head - wrist).length * 100:.1f} cm from the placed wrist; forearm {S_['inside'] * 100:.1f} cm back")
+    hand = hand_model.build_hand("Hand_" + side, wrist, A, V, C, bdir, inside, S=a.hand_scale, thick=a.hand_thick,
+                                 skin=skin_mat, line=line_mat, nail=nail_mat)
+    mw = hand.matrix_world.copy(); hand.parent = rig; hand.parent_type = "BONE"; hand.parent_bone = "Hand." + side; hand.matrix_world = mw
+    print(f"[fix] hand {side}: wrist {tuple(round(x, 3) for x in wrist)} dir {tuple(round(x, 2) for x in A)} palm {tuple(round(x, 2) for x in C)} "
+          f"forearm {tuple(round(x, 2) for x in bdir)}; faces {len(hand.data.polygons)}; bone head is {(S_['head'] - wrist).length * 100:.1f} cm from the placed wrist; "
+          f"forearm {inside * 100:.1f} cm back")
 
 # ---------- 4. Ам ----------
 old = bpy.data.objects["Mouth"]; ov = [old.matrix_world @ v.co for v in old.data.vertices]

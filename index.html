@@ -133,7 +133,7 @@
 </div>
 
 <!-- iPhone (Quick Look), Android (Scene Viewer)-д жинхэнэ AR нээхэд ашиглана -->
-<model-viewer id="mv" src="models/liyuan-anim.glb?v=hy10" ar ar-modes="quick-look scene-viewer" ar-placement="floor" ar-scale="auto" autoplay loading="eager"></model-viewer>
+<model-viewer id="mv" src="models/liyuan-anim.glb?v=hy11" ar ar-modes="quick-look scene-viewer" ar-placement="floor" ar-scale="auto" autoplay loading="eager"></model-viewer>
 
 <script type="importmap">
 { "imports": {
@@ -151,6 +151,7 @@ import { EvidenceBoard } from './js/evidence.js?v=4';
 import { BgMusic } from './js/music.js?v=2';
 import { HMD, isHeadset } from './js/hmd.js?v=9';
 import { joinClass } from './js/classroom.js?v=3';
+import { makeHandTwist } from './js/hands.js?v=1';
 
 const $ = (id) => document.getElementById(id);
 const video = $('cam'), hint = $('hint'), arBtn = $('arBtn'), centerBtn = $('centerBtn');
@@ -211,10 +212,10 @@ const MODELS = {
   // Хичээл «Тан, Сүн улс» (lessons/tangsong.json): эхлээд Ли Юань, дараа нь самбарын нөгөө талаас Жао Куанжин ярина;
   // яригч солигдоход газрын зураг хуйлагдаж, Сүн улсын зураг задарна
   // Урд нь 3D ширээн газрын зураг (lesson.map.table), Жао Куанжины хажууд Сүн улсын нээлтүүд эргэдэг тавцан дээр (lesson.props, js/props.js)
-  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy10', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=26' },
+  liyuananim: { name: 'Тан, Сүн улс', url: 'models/liyuan-anim.glb?v=hy11', dist: 3.5, height: 1.85, look: 0.5, lesson: 'lessons/tangsong.json?v=26' },
   // Жао Куанжин (Сүн улсыг үндэслэгч): дүрийн хуудаснаас Hunyuan3D-2mv + зурагнаас текстур, гарын ястай; малгайн урт далавчийг Blender-т нэмсэн
   // hidden: дээд цэсэнд харагдахгүй (хичээлийн lesson.cast-д л ашиглана) — багшийн хүсэлтээр «Жао Куанжин» товчийг хассан (2026-12-10)
-  zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=9', dist: 3.6, height: 1.85, look: 0.5, hidden: true },
+  zhao:     { name: 'Жао Куанжин', url: 'models/zhao.glb?v=10', dist: 3.6, height: 1.85, look: 0.5, hidden: true },
 };
 let current = new URLSearchParams(location.search).get('m');
 if (!MODELS[current] || MODELS[current].hidden) current = 'liyuananim';   // анхдагч: «Тан, Сүн улс» хичээл
@@ -232,11 +233,13 @@ function loadModel(id) {
 //   Wave — нэг удаа (мэндлэх), Idle — байнга (амьсгал), Talk — ярьж байх үед давтана.
 //   Mouth node байвал ярих үед амыг нээж хаана (narrator.level-ээр). LipLower (доод уруул, tools/blender/fix_hands_mouth.py)
 //   байвал эрүүний тэнхлэгийг (уруулаас JAW = 2.2 см дээш, 7.5 см хойш) тойруулж доош эргэнэ.
+//   Hand_L / Hand_R (tools/blender/hand_model.py): гар өргөгдөх тусам бугуйгаар эргэж алгаа дээш харуулна (js/hands.js).
 const clock = new THREE.Clock();
 const mixers = new Set();
 const instances = new Set();
 function instantiate(gltf) {
   const obj = SkeletonUtils.clone(gltf.scene); // араг ястай (skinned) загварыг зөв хуулна
+  const twistHands = makeHandTwist(obj);        // амрах байрлалд нь (animation эхлэхээс өмнө) бэлтгэнэ
   const clip = (n) => gltf.animations.find((a) => a.name === n);
   let mixer = null, wave = null, idle = null, talk = null, raise = null, timer = 0, talking = false;
   if (gltf.animations.length) {
@@ -258,6 +261,7 @@ function instantiate(gltf) {
   const inst = {
     obj,
     hasWave: !!wave,
+    updateHands: twistHands,
     play(delay = 0) {
       if (!wave) return;
       clearTimeout(timer);
@@ -1011,6 +1015,7 @@ renderer.setAnimationLoop((t, frame) => {
   }
   const dt = Math.min(clock.getDelta(), 0.1);
   mixers.forEach((m) => m.update(dt));
+  instances.forEach((i) => i.updateHands());
   const lvl = narrator.level(clock.elapsedTime);
   const spk = narrator.lesson ? narrator.speakerAt(narrator.seg) : null;   // ам зөвхөн ярьж буй дүрд
   instances.forEach((i) => i.updateMouth(!i.speaker || i.speaker === spk ? lvl : 0, dt));

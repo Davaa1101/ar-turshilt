@@ -10,7 +10,7 @@
      tools/inspect.html?m=zhao  → консолоос:
        await sheet([{ yaw: 0 }, { yaw: 90, target: [0.5, 0.9, 0], dist: 0.6 }, ...], { cols: 3, w: 420, h: 520 })  → dataURL (contact sheet)
      Харагдац: yaw (градус, 0 = урдаас, 90 = дүрийн зүүн талаас), el (дээрээс), dist (м), target [x, y, z] (м, y = өндөр),
-     anim (нэр), t (сек), mouth (0..1), bg. Гэрэлтүүлэг сайттай ойролцоо. -->
+     anim (нэр), t (сек), mouthOpen (0..1), twist: false (бугуйн эргэлтгүй — js/hands.js). Гэрэлтүүлэг сайттай ойролцоо. -->
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -19,6 +19,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { makeHandTwist } from '../js/hands.js';
 const q = new URLSearchParams(location.search);
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setClearColor(0x8f98a6); document.body.appendChild(renderer.domElement);
@@ -30,11 +31,13 @@ const root = gltf.scene; scene.add(root);
 const mixer = new THREE.AnimationMixer(root);
 const actions = Object.fromEntries(gltf.animations.map((a) => [a.name, mixer.clipAction(a)]));
 const mouth = root.getObjectByName('Mouth'), mouth0 = mouth?.scale.y;
+const twistHands = makeHandTwist(root), restHands = makeHandTwist(root, { max: 0 });
 const cam = new THREE.PerspectiveCamera(32, 1, 0.01, 50);
-function shot({ yaw = 0, el = 0, dist = 3.4, target = [0, 0.95, 0], anim = null, t = 0, mouthOpen = 0, w = 420, h = 520 } = {}) {
+function shot({ yaw = 0, el = 0, dist = 3.4, target = [0, 0.95, 0], anim = null, t = 0, mouthOpen = 0, twist = true, w = 420, h = 520 } = {}) {
   Object.values(actions).forEach((a) => a.stop());
   if (anim && actions[anim]) { actions[anim].play(); mixer.setTime(t); } else mixer.setTime(0);
   if (mouth) mouth.scale.y = mouth0 + mouthOpen * 1.05;
+  root.updateMatrixWorld(true); (twist ? twistHands : restHands)();
   renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
   const y = THREE.MathUtils.degToRad(yaw), e = THREE.MathUtils.degToRad(el), T = new THREE.Vector3(...target);
   cam.position.set(T.x + Math.sin(y) * Math.cos(e) * dist, T.y + Math.sin(e) * dist, T.z + Math.cos(y) * Math.cos(e) * dist); cam.lookAt(T);
