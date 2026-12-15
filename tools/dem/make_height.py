@@ -134,4 +134,5 @@ def main(names):
         dbg.save(os.path.join(DEBUG, f"{name}_shade.png"))
 
 
-main(sys.argv[1:] or ["song", "tang"])
+if __name__ == "__main__":   # make_floor_map.py эндээс CONTROL, load_dem-ийг импортлоно
+    main(sys.argv[1:] or ["song", "tang"])

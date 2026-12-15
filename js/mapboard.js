@@ -16,6 +16,10 @@
 //   { x, z, width, depth, height, tilt, relief }  — ширээний гадаргуу үзэгчид рүү tilt градусаар хазайсан, хуйлмал зураг
 //   арын захаас урагш задарна. Бүс (regions) бүр газрын зургаас товойж (relief м), гэрэлтэж буй бүс илүү өндөр босно.
 //   lesson.map.board.hide = true бол босоо самбарыг гаргахгүй (ширээ л үлдэнэ).
+// Ширээ / шалан дээрх зураг хоёр давхар (2026-12-15): (1) дэвсгэр — content.tableImage, өндөр нягтралтай тогтмол текстур
+//   (tools/dem/make_floor_map.py; шалан дээр 4–5 м болж томроход ч тод), GPU-д нэг л удаа ачаална; (2) хөдөлгөөнт давхарга —
+//   бүс гэрэлтэх / бүдгэрэх, хотын цагираг: 1280 px тунгалаг canvas, шэйдэрт дэвсгэр дээр давхарлана (зөвхөн өөрчлөгдөхөд
+//   шинэчилнэ). regions[*].mask (PNG) байвал бүсийн маскийг өнгөний дүрмээр биш тэр зургаас авна — дэвсгэртэй яг таарна.
 import * as THREE from 'three';
 import { makeMover, makeDashPath, puffTexture } from './movers.js?v=2';
 
@@ -69,13 +73,14 @@ export class MapBoard {
     this.hctx = this.hcanvas.getContext('2d', { willReadFrequently: true });
     this.htex = new THREE.CanvasTexture(this.hcanvas);
     this.hLevel = {};
-    // ширээний зураг: үргэлж бүтэн (томруулахгүй), тусдаа canvas
+    // ширээний хөдөлгөөнт давхарга (бүс гэрэлтэх, хотын цагираг): тунгалаг canvas — дэвсгэр зураг тусдаа тогтмол текстур (btex)
     this.tcanvas = document.createElement('canvas');
     this.tcanvas.width = CW; this.tcanvas.height = this.canvas.height;
     this.tctx = this.tcanvas.getContext('2d');
     this.ttex = new THREE.CanvasTexture(this.tcanvas);
     this.ttex.colorSpace = THREE.SRGBColorSpace;
-    this.ttex.anisotropy = 8;
+    this.ttex.anisotropy = 4;
+    this.btex = null; this._ovEmpty = false;
   }
 
   // cfg = самбарын байрлал (board) + эхний газрын зураг. Хичээлд хэд хэдэн зураг байвал (lesson.maps) segment бүр
@@ -98,20 +103,24 @@ export class MapBoard {
       // c.height: газрын бодит өндрийн саарал зураг (tools/dem/make_height.py) — ширээн дээр уул, өндөрлөг товойно
       // c.names / c.tableImage: ширээн дээр нэрс агаарт хөвөх атлас ба бичиггүй газрын зураг (tools/dem/make_names.py)
       const names = c.names ? fetch(c.names).then((r) => r.json()).catch(() => null) : null;
+      const rk = Object.entries(c.regions || {});
+      const masks = Promise.all(rk.map(([, r]) => (r.mask ? loadImage(r.mask).catch(() => null) : null)));
       this._cache.set(c, Promise.all([loadImage(c.image), c.height ? loadImage(c.height).catch(() => null) : null, names,
-        c.tableImage ? loadImage(c.tableImage).catch(() => null) : null]).then(([img, himg, nm, timg]) => {
+        c.tableImage ? loadImage(c.tableImage).catch(() => null) : null, masks]).then(([img, himg, nm, timg, mk]) => {
         const regions = {};
-        for (const [name, r] of Object.entries(c.regions || {})) regions[name] = this._regionMask(r, img);
-        return { img, regions, himg, names: nm, timg };
+        rk.forEach(([name, r], i) => { regions[name] = this._regionMask(r, img, mk[i]); });
+        const base = nm && timg ? timg : img;   // нэрс хөвөх бол ширээнд бичиггүй зураг
+        const btex = new THREE.Texture(base); btex.colorSpace = THREE.SRGBColorSpace; btex.anisotropy = 16; btex.needsUpdate = true;
+        return { img, regions, himg, names: nm, timg, btex };
       }));
     }
     return this._cache.get(c);
   }
 
   async _setContent(c) {
-    const { img, regions, himg, names, timg } = await this.preload(c);
+    const { img, regions, himg, names, timg, btex } = await this.preload(c);
     this.content = c; this.img = img; this.regions = regions; this.himg = himg; this.hTerrain = 0; this.hdata = null;
-    this.timg = names && timg ? timg : img; this.namesData = names;   // нэрс хөвөх бол ширээнд бичиггүй зураг
+    this.timg = names && timg ? timg : img; this.namesData = names; this.btex = btex; this._ovEmpty = false;
     if (himg) {   // 3D сумны эх, үзүүрийг газрын товгорын дээр тавихад
       const hc = document.createElement('canvas'); hc.width = himg.naturalWidth; hc.height = himg.naturalHeight;
       const hx = hc.getContext('2d', { willReadFrequently: true }); hx.drawImage(himg, 0, 0);
@@ -132,8 +141,14 @@ export class MapBoard {
     this.hLevel = {};
     this.cur = { x: this.IW / 2, y: this.IH / 2, z: 1 }; this.target = { ...this.cur };
     this.els.clear(); this.shotKey = null; this.follow = null;
-    this.rigs.forEach((g) => { if (g.userData.kind === 'table') this._buildNames(g.userData); this._applyRig(g, ease(this.k)); });
+    this.rigs.forEach((g) => { if (g.userData.kind === 'table') { this._buildNames(g.userData); this._applyBase(g); } this._applyRig(g, ease(this.k)); });
+    this._setK(this.k);
     this.draw(performance.now() / 1000, true);
+  }
+  // Ширээний дэвсгэр текстурыг (одоогийн зургийнх) материалд тавина
+  _applyBase(g) {
+    const m = g.userData.map?.material; if (!m || !this.btex || m.map === this.btex) return;
+    m.map = this.btex; m.emissiveMap = this.btex; m.needsUpdate = true;
   }
 
   // Өөр зураг руу шилжих: задарсан бол эхлээд хуйлж (1 сек), дараа нь шинэ зургийг задална
@@ -145,13 +160,14 @@ export class MapBoard {
   }
 
   // Бүсийн маск (тухайн өнгөөр будсан) ба зөөлөн гэрэл (бүдгэрүүлсэн, 1/4 хэмжээ)
-  _regionMask(r, img) {
+  // maskImg (r.mask: саарал PNG, цагаан = бүс; tools/dem/make_floor_map.py) байвал түүнээс, үгүй бол зургийн өнгөний дүрмээр
+  _regionMask(r, img, maskImg) {
     const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
-    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(maskImg || img, 0, 0, c.width, c.height);
     const d = x.getImageData(0, 0, c.width, c.height), p = d.data, test = RULES[r.rule], [cr, cg, cb] = hexRgb(r.color);
     for (let i = 0; i < p.length; i += 4) {
-      const on = test(p[i], p[i + 1], p[i + 2]);
-      p[i] = cr; p[i + 1] = cg; p[i + 2] = cb; p[i + 3] = on ? 255 : 0;
+      const al = maskImg ? p[i] : test(p[i], p[i + 1], p[i + 2]) ? 255 : 0;
+      p[i] = cr; p[i + 1] = cg; p[i + 2] = cb; p[i + 3] = al;
     }
     x.putImageData(d, 0, 0);
     const g = document.createElement('canvas'); g.width = Math.round(c.width / 4); g.height = Math.round(c.height / 4);
@@ -239,9 +255,19 @@ export class MapBoard {
     // газрын зураг: арын ирмэгээс (зургийн дээд тал = умард) урагш задарна; товгор нь displacementMap-аар
     const segX = 256, segZ = 210;   // уулын товгорт хангалттай нягт (Quest-д ч хөнгөн)
     const geo = new THREE.PlaneGeometry(1, 1, segX, segZ).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
-    const map = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-      map: this.ttex, emissive: 0xffffff, emissiveMap: this.ttex, emissiveIntensity: 0.2, color: 0xe2e2e2,   // гэрэлтүүлэг товгорыг тодруулна, emissive уншигдахуйц
-      roughness: 0.9, displacementMap: this.htex, displacementScale: t.relief, flatShading: true }));
+    const mapMat = new THREE.MeshStandardMaterial({
+      map: this.btex, emissive: 0xffffff, emissiveMap: this.btex, emissiveIntensity: 0.3, color: 0xdcdcdc,   // гэрэлтүүлэг товгорыг тодруулна, emissive өнгийг ханасан байлгана
+      roughness: 0.9, displacementMap: this.htex, displacementScale: t.relief, flatShading: true });
+    // хөдөлгөөнт давхарга (this.ttex, тунгалаг) дэвсгэр дээр: өнгө ба emissive-ийг альфагаар нь солино
+    mapMat.onBeforeCompile = (sh) => {
+      sh.uniforms.ovMap = { value: this.ttex };
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D ovMap;')
+        .replace('#include <map_fragment>', '#include <map_fragment>\n\tvec4 ovC = vec4( 0.0 );\n\t#ifdef USE_MAP\n\t\tovC = texture2D( ovMap, vMapUv );\n\t#endif\n\tdiffuseColor.rgb = mix( diffuseColor.rgb, ovC.rgb, ovC.a );')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance = mix( totalEmissiveRadiance, emissive * ovC.rgb, ovC.a );');
+    };
+    mapMat.customProgramCacheKey = () => 'mapboard-overlay';
+    const map = new THREE.Mesh(geo, mapMat);
     map.receiveShadow = true; map.castShadow = true;
     top.add(map);
     const roller = new THREE.Group();   // задарч буй ирмэгийн өнхрөх мод
@@ -667,7 +693,7 @@ export class MapBoard {
     this.tex.repeat.set(1, kk); this.tex.offset.set(0, 1 - kk);
     const tk = this._floorOn() ? 1 : kk;   // шалан дээр зураг задрахгүй (бүтнээрээ өснө)
     this.htex.repeat.set(1, tk); this.htex.offset.set(0, 1 - tk);
-    this.ttex.repeat.set(1, tk); this.ttex.offset.set(0, 1 - tk);
+    if (this.btex) { this.btex.repeat.set(1, tk); this.btex.offset.set(0, 1 - tk); }   // давхарга дэвсгэрийн UV-ээр уншигдана
   }
 
   // ---------- Зураг авалт ----------
@@ -788,8 +814,9 @@ export class MapBoard {
     }
     if (this.table) {
       const rects = [];
-      this._paint(this.tctx, this.tcanvas, 0, 0, IW, IH, 1, now, { noArrows: true, noRoutes: true, noLabels: true, rects, base: this.timg });
-      this.ttex.needsUpdate = true;
+      const n = this._paint(this.tctx, this.tcanvas, 0, 0, IW, IH, 1, now, { noArrows: true, noRoutes: true, noLabels: true, rects, overlay: true });
+      if (n || !this._ovEmpty) this.ttex.needsUpdate = true;   // хоосон хэвээр бол GPU-д дахин ачаалахгүй
+      this._ovEmpty = !n;
       this._drawHeights(dt, rects);
     }
   }
@@ -800,7 +827,9 @@ export class MapBoard {
     const { img } = this, cfg = this.content, CWc = cv.width, CH = cv.height, s = CWc / sw;
     const P = (p) => [(p[0] - sx) * s, (p[1] - sy) * s];
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash([]);
-    ctx.drawImage(opts.base || img, sx, sy, sw, sh, 0, 0, CWc, CH);
+    let drawn = 0;
+    if (opts.overlay) ctx.clearRect(0, 0, CWc, CH);   // ширээ: дэвсгэр тусдаа текстур, энд зөвхөн тунгалаг давхарга
+    else ctx.drawImage(opts.base || img, sx, sy, sw, sh, 0, 0, CWc, CH);
     const order = ['dim', 'glow', 'route', 'arrow', 'ring', 'pulse', 'label', 'banner'];
     const els = [...this.els.values()].sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind));
     for (const e of els) {
@@ -808,15 +837,15 @@ export class MapBoard {
       if (opts.noLabels && (e.kind === 'label' || e.kind === 'banner')) continue;
       const al = this._alpha(e, now);
       if (al <= 0) continue;
-      const age = now - e.t0;
+      const age = now - e.t0; drawn++;
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash([]);
       if (e.kind === 'glow' || e.kind === 'dim') {
         const R = this.regions[e.name]; if (!R) continue;
         if (e.kind === 'glow') {   // аажим гэрэлтэж, зөөлөн лугшина
           const amp = ease(age / 2) * (0.75 + 0.25 * Math.sin(age * 2.4)) * (e.out != null ? al : 1);
-          ctx.globalCompositeOperation = 'screen';
-          ctx.globalAlpha = 0.7 * amp; ctx.drawImage(R.glow, sx / 4, sy / 4, sw / 4, sh / 4, 0, 0, CWc, CH);
-          ctx.globalAlpha = 0.35 * amp; ctx.drawImage(R.mask, sx, sy, sw, sh, 0, 0, CWc, CH);
+          if (!opts.overlay) ctx.globalCompositeOperation = 'screen';   // давхаргад: цайвар өнгөөр хучиж гэрэлтүүлнэ
+          ctx.globalAlpha = (opts.overlay ? 0.27 : 0.7) * amp; ctx.drawImage(R.glow, sx / 4, sy / 4, sw / 4, sh / 4, 0, 0, CWc, CH);
+          ctx.globalAlpha = (opts.overlay ? 0.17 : 0.35) * amp; ctx.drawImage(R.mask, sx, sy, sw, sh, 0, 0, CWc, CH);
         } else {
           ctx.globalAlpha = 0.72 * ease(age / 2.5) * (e.out != null ? al : 1); ctx.drawImage(R.mask, sx, sy, sw, sh, 0, 0, CWc, CH);
         }
@@ -871,6 +900,7 @@ export class MapBoard {
       }
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    return drawn;
   }
 
   // Ширээний товгор (бүтэн зураг, тогтмол): газрын бодит өндөр (content.height) байвал түүгээр, гэрэлтэж буй улс бага зэрэг

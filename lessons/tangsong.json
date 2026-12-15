@@ -30,8 +30,8 @@
     "_comment": "Тан улс (Ли Юань): «Тан улс.docx» (Зураг 3.26. Тан улс VII-X зуун). Координат = media/tang/map.jpg-ийн пиксел (1724x1064, дээд зүүн булангаас). board: самбарын өргөн (м), газрын зургийн дээд ирмэгийн өндөр (top, м), самбарын төв дүрээс баруун тийш (x) ба хойш (z, м); stage — дүр+самбарын хэвтээ хүрээ (м, дүрээс) — камерын горим, AR-д энэ хүрээний голыг төвд тавина; modelYaw — дүрийг самбар тийш бага зэрэг эргүүлэх (градус); viewDist/lookY/lookZ/eye — камерын горимд (компьютер, утасны 3D) хамгийн бага зай, харах өндөр, харах цэгийг урагш (шалан дээрх газрын зураг руу) шилжүүлэх зай, нүдний өндөр (м). Газрын зураг 2026-12-15-аас үргэлж шалан дээр (ширээгүй).",
     "image": "media/tang/map.jpg",
     "height": "media/tang/height.png",
-    "names": "media/tang/names.json?v=3",
-    "tableImage": "media/tang/map_table.jpg",
+    "names": "media/tang/names.json?v=4",
+    "tableImage": "media/tang/map_floor.webp?v=1",
     "board": {
       "width": 2.2,
       "top": 2.25,
@@ -49,14 +49,17 @@
     "regions": {
       "green": {
         "rule": "green",
+        "mask": "media/tang/region_green.png?v=1",
         "color": "#d8ff6a"
       },
       "purple": {
         "rule": "purple",
+        "mask": "media/tang/region_purple.png?v=1",
         "color": "#ff8ae0"
       },
       "greenDim": {
         "rule": "green",
+        "mask": "media/tang/region_green.png?v=1",
         "color": "#8f8a7c"
       }
     },
@@ -270,27 +273,32 @@
       "_comment": "Эх сурвалж: «Жао Куанжин.docx» (Зураг 5–8). Координат = media/song/map.jpg-ийн пиксел (954x972).",
       "image": "media/song/map.jpg",
       "height": "media/song/height.png",
-      "names": "media/song/names.json?v=3",
-      "tableImage": "media/song/map_table.jpg?v=2",
+      "names": "media/song/names.json?v=4",
+      "tableImage": "media/song/map_floor.webp?v=1",
       "regions": {
         "song": {
           "rule": "pink",
+          "mask": "media/song/region_song.png?v=1",
           "color": "#ff8fcf"
         },
         "songDim": {
           "rule": "pink",
+          "mask": "media/song/region_song.png?v=1",
           "color": "#958c86"
         },
         "tangut": {
           "rule": "tangut",
+          "mask": "media/song/region_tangut.png?v=1",
           "color": "#ffe27a"
         },
         "khitan": {
           "rule": "khitan",
+          "mask": "media/song/region_khitan.png?v=1",
           "color": "#ffb070"
         },
         "khitanDim": {
           "rule": "khitan",
+          "mask": "media/song/region_khitan.png?v=1",
           "color": "#958c86"
         }
       },

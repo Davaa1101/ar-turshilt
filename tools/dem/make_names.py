@@ -1,9 +1,10 @@
 # Ширээн газрын зургийн нэрс (js/mapboard.js): сурах бичгийн зурагт хэвлэсэн нэр бүрийг (хүрээ, бичиг, төрөл) жагсааж,
 #   1. media/<нэр>/names.json — нэр бүрийн хүрээ (газрын зургийн px), бичиг, төрөл; тайлбарын хайрцаг;
-#   2. media/<нэр>/map_table.jpg — тэдгээр бичгийг арилгасан (ойрын өнгөөр нөхсөн) газрын зураг, ширээн дээрх дэвсгэр.
+#   (дэвсгэр зургийг 2026-12-15-аас tools/dem/make_floor_map.py бодит газарзүйн өгөгдлөөс бичиг, тайлбаргүйгээр шинээр зурдаг —
+#    энэ скрипт өмнө нь бичгийг арилгасан map_table.jpg гаргадаг байсныг больсон).
 # Хөтөч нэр бүрийг тод фонтоор (бараан үсэг, цагаан хүрээ) шинээр зурж, газрын товгороос 2 см дээр, үзэгч рүү хазайлган
 # хөвүүлнэ — сурах бичгийн бүдэг жижиг үсгээс хамаагүй уншигдана. Босоо самбар эх зургаа хэвээр.
-#   python tools/dem/make_names.py [song|tang]   (PIL, numpy, scipy) -> шалгах: .cache/dem/debug/<нэр>_names.png
+#   python tools/dem/make_names.py [song|tang]   (PIL, numpy, scipy) -> шалгах: .cache/dem/debug/<нэр>_names.png (нэрсийн хүрээ)
 # Төрөл (kind): country (улс), region (бүс нутаг, уул), city (хот), sea (тэнгис), river (мөрөн) — хэмжээ, өнгө нь өөр.
 # Сонголтоор (dx, dy): шинэ (томорсон) бичиг бие биентэйгээ давхцахгүйн тулд байрлалыг зөөх px; бичгийг арилгах хүрээ хэвээр.
 import json, os, sys
@@ -18,6 +19,7 @@ NAMES = {
     "tang": [
         ((855, 40, 1285, 85), "Зүүн Түрэгийн хаант улс", "country"),
         ((450, 70, 714, 106), "Туркестан", "region"),
+        ((285, 62, 435, 90), "Балхаш нуур", "river"),
         ((742, 112, 872, 142), "Дуньхуан", "city"),
         ((30, 343, 139, 380), "Согд", "region"),
         ((1228, 196, 1314, 228), "Юнан", "city", (22, -10)),
@@ -54,9 +56,12 @@ NAMES = {
         ((728, 312, 870, 342), "Шар тэнгис", "sea"),
     ],
 }
-# Тайлбарын хайрцаг: хөтөч тод зурж хөвүүлнэ (эх хайрцгийг зурагнаас арилгахгүй — доор нь нуугдана)
+# Тайлбарын хайрцаг: хөтөч тод зурж хөвүүлнэ. Өнгө = make_floor_map.py-ийн REGIONS-ийн дүүргэх өнгө. Дэвсгэр зурагт хайрцаг
+# байхгүй (өмнө нь сурах бичгийн хайрцаг доор нь давхар харагддаг байсныг багш арилгуулсан, 2026-12-15).
 LEGEND = {"tang": {"box": (0, 922, 348, 1064), "title": "Тан улсын газар",
-                   "rows": [["#9bbf45", "Үндсэн газар нутаг"], ["#8b4a5c", "Эзэлсэн газар нутаг"], ["dot:#e53935", "Хот"]]}}
+                   "rows": [["#5ca83d", "Үндсэн газар нутаг"], ["#a8579e", "Эзэлсэн газар нутаг"], ["dot:#d6221c", "Хот"]]},
+          "song": {"box": (640, 836, 944, 962), "title": "Сүн улсын үе",
+                   "rows": [["#e66b80", "Сүн улс"], ["#ed8c33", "Хятан улс"], ["#f2cc38", "Тангуд улс"], ["dot:#d6221c", "Хот"]]}}
 
 
 def main(names):
@@ -78,15 +83,8 @@ def main(names):
         if leg: items.append({"box": list(leg["box"]), "legend": {"title": leg["title"], "rows": leg["rows"]}})
         json.dump({"_comment": "tools/dem/make_names.py — box: газрын зургийн px (x0, y0, x1, y1); хөтөч бичгийг шинээр зурна",
                    "items": items}, open(os.path.join(ROOT, "media", name, "names.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-        # бичгийг арилгасан зураг: үсгийн пикселийг ойрын (үсэг биш) пикселийн өнгөөр нөхөөд зөөлрүүлнэ
-        idx = ndimage.distance_transform_edt(mask_all, return_distances=False, return_indices=True)
-        filled = a[idx[0], idx[1]]
-        blur = np.stack([ndimage.gaussian_filter(filled[..., c], 2.0) for c in range(3)], 2)
-        wgt = np.clip(ndimage.gaussian_filter(mask_all.astype(np.float32), 1.0) * 1.5, 0, 1)[..., None]
-        clean = a * (1 - wgt) + blur * wgt
-        Image.fromarray(np.clip(clean, 0, 255).astype(np.uint8)).save(os.path.join(ROOT, "media", name, "map_table.jpg"), quality=88)
-        print(name, f"{len(items)} names -> names.json, map_table.jpg")
-        dbg = Image.fromarray(np.clip(clean, 0, 255).astype(np.uint8)); d = ImageDraw.Draw(dbg)
+        print(name, f"{len(items)} names -> names.json")
+        dbg = img.copy(); d = ImageDraw.Draw(dbg)
         for it in items: d.rectangle(it["box"], outline=(0, 120, 255) if "legend" in it else (255, 0, 255), width=2)
         dbg.save(os.path.join(DEBUG, f"{name}_names.png"))
 
