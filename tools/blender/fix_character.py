@@ -1,6 +1,6 @@
 # Хоёр хааны (Ли Юань, Жао Куанжин) загварын гар, ханцуй, хувцас, амыг засна — process_trellis.py-ийн гаргасан GLB-д
 # дараа нь ажиллуулна. ЗААВАЛ анхны (засаагүй) GLB-ээс: .cache/chars/*_before.glb.
-#   blender -b --factory-startup -P tools/blender/fix_character.py -- --in .cache/chars/zhao_before.glb --out models/zhao.glb --clean-arms 1 --clean-sides 0.9 --hand-thick 1.3 --hand-scale 0.97
+#   blender -b --factory-startup -P tools/blender/fix_character.py -- --in .cache/chars/zhao_before.glb --out models/zhao.glb --clean-arms 1 --clean-sides 0.9 --hand-thick 1.3 --hand-scale 0.97 --ears
 #   blender -b --factory-startup -P tools/blender/fix_character.py -- --in .cache/chars/liyuan_before.glb --out models/liyuan-anim.glb
 # 1) Ханцуйн амсар: хуучин гарыг тасалсан газрын урагдсан ирмэг, дотор үлдсэн хуучин гарын бөөм, унжсан хэлтэрхийг
 #    бөмбөлөг бүсээр тайрч, шинэ ирмэгийг гөлгөршүүлээд дотогш хонхойсон бараан «ханцуйн дотор» гадаргуугаар битүүлнэ
@@ -12,6 +12,9 @@
 # 3) Гар (hand_model.py): хуучин «бээлий» гарыг устгаж, ханцуйн нээлхийнээс гарсан шинэ гар — шууны үзүүр, алга, тайван атийсан
 #    хуруунууд, хумс нэг тор. Бугуй ханцуйн дотор (ханцуй бугуйг давна), алга урагш-дээш харна. Hand ясандаа хатуу залгагдана;
 #    гар өргөгдөхөд сайт (js/hands.js) бугуйг тэнийлгэж, эргүүлж алгыг яг дээш харуулна.
+# 3б) Хамар, дээд уруул: хажуугаас хоншоор шиг харагддаг бөөрөнхий товгор хамрыг хүний хамрын хажуу дүрст шилжүүлнэ
+#    (суурь, үзүүр, шулуун нуруу; дээд уруул босоо). Урдаас харахад өөрчлөгдөхгүй. --ears: чихгүй загварт чих (ear_model.py)
+#    нэмж, толгойн хажуугийн үс / малгай / арьсны шатласан хилийг гөлгөр болгоно.
 # 4) Ам: нүүрнээс урагш цухуйсан хавтгай дискийг устгаж, нүүрний гадаргууг дагасан наалтаар солино:
 #    «Mouth» — амны хөндий (бараан), гадаргуунаас 1.2 мм; дээд ирмэгээрээ (амны шугам) нээгдэнэ (scale.y);
 #    «LipLower» — доод уруул; index.html-ийн updateMouth эрүүний тэнхлэгийг (2.2 см дээш, 7.5 см хойш) тойруулж доош эргүүлнэ.
@@ -40,6 +43,16 @@ ap.add_argument("--hem-z", type=float, default=0.16, help="--clean-sides-ийн 
 ap.add_argument("--keep-lines", action="store_true", help="--clean-arms зөвхөн дээлийн өнгөтэй текселд (нугалааны зураас, хээг үлдээнэ)")
 ap.add_argument("--line-lum", type=float, default=0, help="дээлийн үндсэн өнгөний гэрэлтэлтийн энэ хувиас бараан текселийг үлдээнэ (зураас)")
 ap.add_argument("--smooth-arms", type=int, default=0, help="ханцуйн торыг энэ тооны удаа зөөлрүүлнэ (жижиг хонхор, овойлтыг арилгана)")
+ap.add_argument("--nose", type=float, default=1.0, help="хамрын хажуу хэлбэрийг засах хэмжээ (0 = засахгүй, 1 = бүрэн)")
+ap.add_argument("--nose-out", type=float, default=0.0, help="хамрын үзүүрийг хэдэн метр урагшлуулах")
+ap.add_argument("--lip-flat", type=float, default=0.85, help="дээд уруулын урагш налууг хэдэн хувь босоо болгох (сахалтай хэсэг хоншоор шиг товойхгүй)")
+ap.add_argument("--nose-tip", type=float, default=0.010, help="хамрын үзүүр суурь (дээд уруул)-аасаа хэдэн метр дээр байх")
+ap.add_argument("--nose-w", type=float, default=0.02, help="хамрын хагас өргөн (засвар үүнээс цааш үйлчлэхгүй)")
+ap.add_argument("--ears", action="store_true", help="чихгүй загварт чих нэмж, толгойн хажуугийн үс / арьсны хилийг цэвэрлэнэ")
+ap.add_argument("--ear-y", type=float, default=-0.012, help="чихний төвийн Y (урд = сөрөг), м")
+ap.add_argument("--ear-z", type=float, default=0.055, help="чихний төв амны шугамаас хэдэн метр дээр байх")
+ap.add_argument("--ear-h", type=float, default=0.062, help="чихний өндөр, м")
+ap.add_argument("--hat-z", type=float, default=0.093, help="малгайн доод ирмэг толгойн хажууд амны шугамаас хэдэн метр дээр байх (түүнээс дээш будахгүй)")
 ap.add_argument("--sleeve-x", type=float, default=0, help="> 0 бол |x| үүнээс их (z > 0.52) хэсгийг ханцуй гэж үзэж --clean-arms хэрэглэнэ (ханцуйн уут биеийн ясанд жинтэй загварт)")
 a = ap.parse_args(argv)
 
@@ -384,10 +397,126 @@ for side, s in SIDES:
           f"forearm {tuple(round(x, 2) for x in bdir)}; faces {len(hand.data.polygons)}; bone head is {(S_['head'] - wrist).length * 100:.1f} cm from the placed wrist; "
           f"forearm {inside * 100:.1f} cm back")
 
-# ---------- 4. Ам ----------
+# ---------- 3б. Хамар, дээд уруулын хажуу хэлбэр ----------
+# Зурагнаас гаргасан торны хамар урагш чиглэсэн бөөрөнхий товгор: үзүүр нь хамрын дунд, доод тал нь (сахалтай дээд уруул)
+# амнаас хамрын үзүүр хүртэл аажуухан урагш налсан — хажуугаас гахайн хоншоор шиг харагддаг. Голын шугамын хажуу дүрсийг
+# (өндөр бүрт хамгийн урд цэг) хэмжиж хүний хэлбэрт шилжүүлнэ:
+#   (1) дээд уруулыг (амнаас хамрын суурь хүртэл; суурь = голын шугам дээрх сахал / хамрын нүхний бараан зургийн дээд ирмэг)
+#       уруулын түвшинд босоо болгож хойшлуулна; (2) хамрын суурь огцом урагш гарч үзүүр болно (доод тал бараг хэвтээ);
+#   (3) нуруу үзүүрээс духны уулзвар хүртэл бараг шулуун.
+# Оройг зөвхөн урагш-хойш (Y) шилжүүлдэг тул урдаас харахад зураг (нүд, хамрын нүх, сахал) байрандаа үлдэнэ.
 old = bpy.data.objects["Mouth"]; ov = [old.matrix_world @ v.co for v in old.data.vertices]
 oc = sum(ov, Vector()) / len(ov); bpy.data.objects.remove(old)
 mx, mz = oc.x, oc.z
+if a.nose > 0:
+    co = np.array([list(MW @ v.co) for v in me.vertices]); d = np.abs(co[:, 0] - mx)
+    sm3 = lambda arr: np.convolve(np.pad(arr, 1, mode="edge"), [0.25, 0.5, 0.25], "valid")
+    zs = np.arange(mz + 0.002, mz + 0.14, 0.002); mid = d < 0.005
+    def front(maskx, z, h=0.003):
+        m_ = maskx & (np.abs(co[:, 2] - z) < h); return co[m_, 1].min() if m_.any() else np.nan
+    P = np.array([front(mid, z) for z in zs]); ok = ~np.isnan(P); P = sm3(np.interp(zs, zs[ok], P[ok]))
+    r = zs - mz
+    it = int(np.argmin(np.where((r > 0.014) & (r < 0.075), P, 1e9)))                     # хуучин үзүүр: хамгийн урд цэг
+    y_lip = float(np.median(P[(r > 0.003) & (r < 0.011)]))
+    il = max(i for i in range(it) if P[i] >= y_lip - 0.003)                              # дээд уруул урагш налж эхлэх цэг
+    y_fh = float(np.median(P[(zs > zs[it] + 0.05) & (zs < zs[it] + 0.08)]))
+    inn = next((i for i in range(it, len(zs)) if P[i] >= y_fh - 0.002), len(zs) - 1)     # духтай нийлэх цэг
+    # хамрын суурь: голын шугам дээрх бараан зургийн (сахал, хамрын нүхний сүүдэр) дээд ирмэг
+    vuv = {}
+    for l in me.loops: vuv.setdefault(l.vertex_index, me.uv_layers.active.data[l.index].uv)
+    def mid_lum(z):
+        idx = np.nonzero(mid & (np.abs(co[:, 2] - z) < 0.003))[0]
+        if not len(idx): return np.nan
+        u, v = vuv[int(idx[np.argmin(co[idx, 1])])]
+        return float(PX[min(TH - 1, int(v * TH)), min(TW - 1, int(u * TW)), :3] @ np.array([0.3, 0.59, 0.11]))
+    L = np.array([mid_lum(z) for z in zs]); skin_l = float(np.nanmedian(L[it:inn + 1]))
+    dark = [i for i in range(it + 1) if r[i] > 0.003 and L[i] < 0.62 * skin_l]
+    ib = min(max(il + 1, (max(dark) + 1) if dark else il + 1), it)
+    zl, zb, zn, yn = zs[il], zs[ib], zs[inn], P[inn]
+    # (1) дээд уруул: zl түвшний хөндлөн огтлолыг (x бүрт) дээш zb хүртэл босоо сунгана
+    xs = np.arange(0.0, 0.049, 0.003)
+    S = np.array([front(np.abs(d - x) < 0.003, zl, 0.004) for x in xs]); ok = ~np.isnan(S); S = sm3(np.interp(xs, xs[ok], S[ok]))
+    sst = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
+    face = co[:, 1] < np.interp(co[:, 2], zs, P) + 0.04                                  # нүүрний урд гадаргуу л (толгойн ар биш)
+    wl = (1 - sst((d - 0.02) / 0.022)) * sst((co[:, 2] - zl) / 0.004) * (1 - sst((co[:, 2] - (zb - 0.002)) / 0.008)) * face
+    dy_lip = np.maximum(0.0, np.interp(d, xs, S) - co[:, 1]) * wl * a.lip_flat           # зөвхөн хойшлуулна
+    P2 = P + np.maximum(0.0, S[0] - P) * sst((zs - zl) / 0.004) * (1 - sst((zs - (zb - 0.002)) / 0.008)) * a.lip_flat
+    # (2), (3) хамар: суурь zb → үзүүр zt → духны уулзвар zn
+    yb = float(np.interp(zb, zs, P2)); zt = min(zb + a.nose_tip, max(zs[it], zb + 0.006)); yt = P[it] - a.nose_out
+    def nose_y(z):
+        if z <= zb or z >= zn: return float(np.interp(z, zs, P2))
+        if z <= zt: return yb + (yt - yb) * (1 - (1 - (z - zb) / (zt - zb)) ** 2.4)       # доод тал: сууриас огцом урагш
+        return yt + (yn - yt) * ((z - zt) / (zn - zt)) ** 1.12                           # нуруу: бараг шулуун
+    Tn = np.array([nose_y(z) for z in zs])
+    for _ in range(2): Tn = sm3(Tn)                                                      # үзүүрийг бөөрөнхийлнө
+    D = (Tn - P2) * a.nose; D[(zs <= zb - 0.004) | (zs >= zn + 0.004)] = 0
+    flat = 0.004 + 0.005 * np.exp(-((co[:, 2] - zt) / 0.012) ** 2)                       # үзүүрийн орчимд өргөн (бөөрөнхий), нуруунд нарийн
+    wx = np.where(d < flat, 1.0, np.cos(np.clip((d - flat) / (a.nose_w - flat), 0, 1) * math.pi / 2) ** 2)
+    dy = dy_lip * a.nose + np.interp(co[:, 2], zs, D) * wx * (d < a.nose_w) * face
+    sel = np.abs(dy) > 1e-5
+    for i in np.nonzero(sel)[0]: me.vertices[i].co = MWi @ (Vector(co[i]) + Vector((0, float(dy[i]), 0)))
+    me.update()
+    print(f"[fix] nose: lip slope from z+{zl - mz:.3f} (y {P[il]:.4f}), dark top z+{(zs[max(dark)] - mz) if dark else 0:.3f} -> base z+{zb - mz:.3f}; "
+          f"tip z+{zs[it] - mz:.3f} -> z+{zt - mz:.3f}, y {P[it]:.4f} -> {yt:.4f}; forehead z+{zn - mz:.3f} y {yn:.4f}; "
+          f"moved {int(sel.sum())} verts, back up to {dy.max() * 1000:.1f} mm, forward up to {-dy.min() * 1000:.1f} mm")
+
+# ---------- 3в. Чих, толгойн хажуугийн үсний хил (--ears) ----------
+# Зурагнаас гаргасан зарим тор чихгүй, толгойн хажуугийн текстур нь олон зургийн тусгалаас үүссэн шатласан ирмэгтэй хэлтэрхийнүүд
+# (үсэн дотор арьсны өнгийн толбо, арьсан дээр үсний хэлтэрхий) байдаг — хажуугаас хүний толгой шиг харагддаггүй.
+#   (1) Бараан хэсгийн (үс, малгай) хилийг хажуугийн дүрсэнд гөлгөр шугам болгоно: чихний төвөөр дайрч доошоо хойш (дагз),
+#       дээшээ урагш (чамархай), малгайн ирмэгээс дээш илүү налуу (малгайн ирмэг духан руу өгсөнө). Шугамын ард цайвар
+#       текселийг үсний (малгайн түвшнээс дээш бол малгайн) өнгөөр, урд бараан текселийг арьсны өнгөөр будна; зах (улаан,
+#       цагаан), нүүрний урд хэсэг (сахал, нүд, хөмсөг) хөндөгдөхгүй.
+#   (2) Хил дээр нь чих (ear_model.py) нэмнэ — Head ясанд хатуу залгагдана.
+if a.ears:
+    import ear_model
+    ey, ez = a.ear_y, mz + a.ear_z
+    co = np.array([list(MW @ v.co) for v in me.vertices]); ax = np.abs(co[:, 0] - mx); yy = co[:, 1]; rz = co[:, 2] - mz
+    sst = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
+    yk = (ey + 0.004) - 0.95 * (mz + a.hat_z - 0.005 - ez)                                # хилийн нугарах цэг (малгайн ирмэгийн доор)
+    yh = np.where(rz < a.hat_z - 0.005, (ey + 0.004) - 0.95 * (co[:, 2] - ez), yk - (rz - (a.hat_z - 0.005)) / 0.54)   # бараан хэсгийн хилийн Y энэ өндөрт
+    y_front = -0.055 - 0.05 * sst((rz - 0.07) / 0.02)                                    # чамархайд урагшаа илүү хол (хөмсөгний үзүүр хүртэл биш)
+    region = sst((ax - 0.045) / 0.02) * sst((rz - 0.012) / 0.012) * (1 - sst((rz - (a.hat_z + 0.03)) / 0.01)) * sst((yy - y_front) / 0.012) * (1 - sst((yy - 0.07) / 0.02))
+    in_hat = sst((rz - (a.hat_z - 0.004)) / 0.008)                                       # малгайн ирмэгээс дээш: бараан тал = малгай
+    behind = sst((yy - yh) / 0.008 + 0.5); w_hair = region * behind; w_skin = region * (1 - behind)
+    Hmap = np.zeros((TH, TW), np.float32); Kmap = np.zeros((TH, TW), np.float32); Tmap = np.zeros((TH, TW), np.float32); Zmap = np.zeros((TH, TW), np.float32)
+    above = sst((rz - 0.022) / 0.012)                                                    # захаас дээш (зах зөвхөн хүзүүний орчимд)
+    for p in me.polygons:
+        if p.material_index != 0: continue
+        vi = list(p.vertices)
+        if region[vi].max() > 0.01: splat(p, above[vi], Zmap)
+        if w_hair[vi].max() > 0.01: splat(p, w_hair[vi], Hmap); splat(p, (w_hair * in_hat)[vi], Tmap)
+        if w_skin[vi].max() > 0.01: splat(p, w_skin[vi], Kmap)
+    rgb = PX[..., :3]; lum = rgb @ np.array([0.3, 0.59, 0.11]); rb = rgb[..., 0] - rgb[..., 2]
+    hat_like = (lum < 0.24) & (rb < 0.035)                                                # малгай: саарал хар
+    collar = (((rb > 0.2) & (rgb[..., 1] < 0.42) & (rgb[..., 0] > 0.4)) | ((lum > 0.72) & (rb < 0.15))) & (Zmap < 0.5)   # улаан, цагаан зах (хүзүүний орчимд л)
+    skin_like = (rgb[..., 0] > 0.6) & (rb > 0.18) & (lum > 0.5)
+    hair_px = (Hmap > 0.5) & ~hat_like & ~collar & (lum < 0.34) & (rb > 0.03)
+    HAIR = np.median(rgb[hair_px], 0) * 0.92 if hair_px.sum() > 50 else np.array([0.24, 0.195, 0.16])
+    SKIN = np.median(rgb[(Kmap > 0.5) & skin_like], 0)
+    HAT = np.median(rgb[(Tmap > 0.5) & hat_like], 0) if ((Tmap > 0.5) & hat_like).sum() > 50 else np.array([0.17, 0.17, 0.17])
+    wh = (Hmap * (~hat_like & ~collar) * sst((lum - 0.26) / 0.08))[..., None]             # бараан тал дахь цайвар толбо → үс / малгай
+    wk = (Kmap * (~collar & ~skin_like))[..., None]                                       # арьсан дээрх бараан хэлтэрхий → арьс
+    dark_c = HAIR[None, None, :] * (1 - Tmap[..., None]) + HAT[None, None, :] * Tmap[..., None]
+    PX[..., :3] = rgb * (1 - wh) * (1 - wk) + dark_c * wh * (1 - wk) + SKIN[None, None, :] * wk
+    img.pixels.foreach_set(PX.ravel()); img.update()
+    print(f"[fix] head sides: hair {np.round(HAIR, 3)}, skin {np.round(SKIN, 3)}; repainted {int((wh > 0.5).sum())} texels to hair, {int((wk > 0.5).sum())} to skin")
+    for side, s in SIDES:
+        old = bpy.data.objects.get("Ear_" + side)
+        if old: bpy.data.objects.remove(old)
+        k = a.ear_h / 0.062; lat = Vector((s, 0, 0)); nrm = Vector()
+        for dy_, dz_ in ((-0.0125 * k, 0), (0, 0.015), (0, -0.015), (0.01, 0)):          # гадаргуугийн дундаж нормаль чихний орчимд
+            h = BVH.ray_cast(Vector((mx + s * 0.5, ey + dy_, ez + dz_)), -lat)
+            if h[0] is not None: nrm += h[1] if h[1].dot(lat) > 0 else -h[1]
+        N = (nrm.normalized() * 0.5 + lat * 0.5).normalized()
+        F = Vector((0, -1, 0)); F = (F - N * F.dot(N)).normalized(); U = F.cross(N)
+        if U.z < 0: U = -U
+        hb = BVH.ray_cast(Vector((mx + s * 0.5, ey - 0.0125 * k, ez)), -lat)             # урд ирмэг хацартай нийлэх цэг
+        ear = ear_model.build_ear("Ear_" + side, hb[0], F, U, N, H=a.ear_h, skin=skin_mat, line=line_mat)
+        mw = ear.matrix_world.copy(); ear.parent = rig; ear.parent_type = "BONE"; ear.parent_bone = "Head"; ear.matrix_world = mw
+        print(f"[fix] ear {side}: base {tuple(round(c, 3) for c in hb[0])} normal {tuple(round(c, 2) for c in N)}; faces {len(ear.data.polygons)}")
+
+# ---------- 4. Ам ----------
 near = [MW @ v.co for v in me.vertices if abs((MW @ v.co).z - mz) < 0.004 and abs((MW @ v.co).x - mx) < 0.004]
 yf = min(p.y for p in near)   # нүүрний урд гадаргуу амны төвд
 print(f"[fix] mouth line ({mx:.4f}, {yf:.4f}, {mz:.4f}); old disc protruded {(yf - oc.y) * 1000:.1f} mm")
