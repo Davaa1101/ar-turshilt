@@ -1,13 +1,14 @@
 # Сүн улсын нээлтүүдийн 3D загвар (Жао Куанжины хажуугийн тавцан дээр гарна): луужин, хөдөлгөөнт үсэг, цаасан мөнгө,
 # галт жад, гангар шаазан. Харагдахуйц байлгах үүднээс бодит хэмжээнээс ~2 дахин том (галт жад 1 м).
 # Эх цэг = объектын доод төв (тавцангийн гадаргуу). Текстурыг эхлээд tools/props/make_textures.py-оор зурна.
-#   blender -b --factory-startup -P tools/blender/make_props.py -- [гаргах хавтас, анхдагч models/props]
+#   blender -b --factory-startup -P tools/blender/make_props.py -- [гаргах хавтас, анхдагч models/props] [нэрс…, ж: celadon]
 import bpy, bmesh, math, os, sys
 from mathutils import Vector, Matrix
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = os.path.abspath(argv[0]) if argv else os.path.join(ROOT, "models", "props")
+ONLY = set(argv[1:])   # хоосон бол бүгдийг
 TEX = os.path.join(ROOT, ".cache", "props")
 os.makedirs(OUT, exist_ok=True)
 
@@ -51,10 +52,11 @@ def cyl(bm, p0, p1, r0, r1, seg=16, mi=0):
     return r["verts"]
 
 
-def export(name):
+def export(name, vcol=False):
     for o in bpy.context.scene.objects: o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".glb"), export_format="GLB", use_selection=True,
-                              export_apply=True, export_yup=True, export_image_format="WEBP", export_image_quality=85)
+                              export_apply=True, export_yup=True, export_image_format="WEBP", export_image_quality=85,
+                              export_vertex_color="ACTIVE" if vcol else "MATERIAL")
     print(f"[props] wrote {name}.glb")
 
 
@@ -190,19 +192,67 @@ def fire_lance():
 
 
 # ---------- Гангар шаазан (Лунцюаний ногоон паалантай мэйпин ваар) ----------
+# Жинхэнэ ваар шиг дотроо хөндий (багшийн хүсэлтээр, 2026-12-15): ~6 мм хана, 1.6 см ёроол, нарийн амсраар дотогш нүх,
+# ёроолд нь хонхор суурь (хөлийн цагираг). Дотор тал тусдаа материал (CeladonInside: гялбаагүй) бөгөөд оройн өнгөөр
+# (COLOR_0) амсраас доош гүн рүүгээ харанхуйлна — three.js-д сүүдэр/AO байхгүй тул амсраар харахад гүн мэт харагдана.
+# Хагарах үед (js/exhibits.js shatter) хэлтэрхий бүр гадна, дотор хананаас бүрдэнэ.
+def _catmull(pts, sub=4):
+    P = [Vector((p[0], p[1], 0)) for p in pts]; P = [P[0] * 2 - P[1]] + P + [P[-1] * 2 - P[-2]]; out = []
+    for i in range(1, len(P) - 2):
+        for k in range(sub):
+            t = k / sub; t2, t3 = t * t, t * t * t
+            q = 0.5 * ((2 * P[i]) + (-P[i - 1] + P[i + 1]) * t + (2 * P[i - 1] - 5 * P[i] + 4 * P[i + 1] - P[i + 2]) * t2
+                       + (-P[i - 1] + 3 * P[i] - 3 * P[i + 1] + P[i + 2]) * t3)
+            out.append((q.x, q.y))
+    out.append(pts[-1]); return out
+
+
 def celadon():
     reset()
     glaze = mat("Celadon", (0.50, 0.66, 0.54), 0.0, 0.12)
-    prof = [(0.0, 0.0), (0.072, 0.0), (0.076, 0.012), (0.082, 0.05), (0.10, 0.13), (0.118, 0.2), (0.122, 0.235),
-            (0.112, 0.265), (0.085, 0.29), (0.05, 0.305), (0.034, 0.312), (0.032, 0.322), (0.04, 0.33), (0.041, 0.338),
-            (0.032, 0.34), (0.024, 0.33), (0.0, 0.33)]
+    inside_m = mat("CeladonInside", (0.46, 0.60, 0.50), 0.0, 0.85)
+    # гадна хажуу дүрс (r, z): хонхор суурь, хөлийн цагираг → их бие (гөлгөр муруй) → хүзүү → амсрын эргэсэн ирмэг
+    body_key = [(0.076, 0.012), (0.082, 0.05), (0.10, 0.13), (0.118, 0.2), (0.122, 0.235), (0.112, 0.265), (0.085, 0.29),
+                (0.05, 0.305), (0.034, 0.312)]
+    body = _catmull(body_key, 4)
+    outer = [(0.0, 0.004), (0.058, 0.004), (0.062, 0.0), (0.072, 0.0)] + body + [(0.032, 0.322), (0.04, 0.33), (0.041, 0.338),
+             (0.0375, 0.3405), (0.033, 0.340)]
+    T, FLOOR = 0.006, 0.016
+    def offset(pts):   # гадна дүрсийг хана зузаанаар дотогш (тэнхлэг рүү) шилжүүлнэ
+        out = []
+        for i, (r, z) in enumerate(pts):
+            a_ = pts[max(i - 1, 0)]; b_ = pts[min(i + 1, len(pts) - 1)]
+            dr, dz = b_[0] - a_[0], b_[1] - a_[1]; L = math.hypot(dr, dz) or 1
+            out.append((r - dz / L * T, z + dr / L * T))
+        return out
+    wall = [p for p in reversed(offset(body)) if p[1] > FLOOR + 0.01 and p[1] < 0.306]
+    inner = [(0.029, 0.3395), (0.0265, 0.333), (0.0255, 0.322), (0.027, 0.313)] + wall
+    a_, b_ = inner[-2], inner[-1]
+    r_floor = b_[0] + (b_[0] - a_[0]) * (FLOOR - b_[1]) / ((b_[1] - a_[1]) or 1)
+    inner += [(r_floor - 0.002, FLOOR + 0.003), (r_floor - 0.010, FLOOR), (0.0, FLOOR)]
+    prof = outer + inner; n_out = len(outer)
+    lip = inner[0][1]
+    shade = [1.0] * n_out + [0.07 + 0.93 * math.exp(-max(0.0, lip - z) / 0.010) for r, z in inner]
     bm = bmesh.new()
     vs = [bm.verts.new((r, 0, z)) for r, z in prof]
-    for a, b in zip(vs, vs[1:]): bm.edges.new((a, b))
-    bmesh.ops.spin(bm, geom=bm.verts[:] + bm.edges[:], cent=(0, 0, 0), axis=(0, 0, 1), angle=math.tau, steps=64, use_duplicate=False)
+    for a_, b_ in zip(vs, vs[1:]): bm.edges.new((a_, b_))
+    bmesh.ops.spin(bm, geom=bm.verts[:] + bm.edges[:], cent=(0, 0, 0), axis=(0, 0, 1), angle=math.tau, steps=96, use_duplicate=False)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
-    o = mesh_obj("Vase", bm, [glaze]); smooth(o)
-    export("celadon")
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    pidx = {}
+    for v in bm.verts:   # оройн хажуу дүрсийн дугаар (хамгийн ойрын цэг)
+        r, z = math.hypot(v.co.x, v.co.y), v.co.z
+        pidx[v] = min(range(len(prof)), key=lambda j: (prof[j][0] - r) ** 2 + (prof[j][1] - z) ** 2)
+    for fc in bm.faces: fc.material_index = 1 if all(pidx[v] >= n_out for v in fc.verts) else 0
+    bm.verts.index_update(); vk = [shade[pidx[v]] for v in bm.verts]
+    o = mesh_obj("Vase", bm, [glaze, inside_m]); smooth(o)
+    me = o.data; ca = me.color_attributes.new("Color", "BYTE_COLOR", "POINT")   # орой бүрт (bmesh-ийн булангийн өнгө экспортлогдохгүй байв)
+    for i, k in enumerate(vk): ca.data[i].color = (k, k, k, 1.0)
+    me.color_attributes.active_color = ca; me.attributes.default_color_name = ca.name
+    print(f"[props] celadon: hollow, wall {T * 1000:.0f} mm, floor {FLOOR * 100:.1f} cm, mouth r {inner[0][0] * 100:.1f} cm, "
+          f"{len(o.data.polygons)} faces ({sum(1 for p in o.data.polygons if p.material_index == 1)} inside)")
+    export("celadon", vcol=True)
 
 
-for f in (compass, movable_type, jiaozi, fire_lance, celadon): f()
+for f in (compass, movable_type, jiaozi, fire_lance, celadon):
+    if not ONLY or f.__name__ in ONLY: f()

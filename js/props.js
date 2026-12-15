@@ -11,7 +11,7 @@
 //   товшиход шанага эргэлдэж, дахин өмнө зүгт тогтоно.
 import * as THREE from 'three';
 import { playSound, fireSound } from './sounds.js?v=3';
-import { DEMOS, pickUp, putBack, dropHeld, turnHeld, zoomHeld, cancelHeld, updateHeld } from './exhibits.js?v=4';
+import { DEMOS, pickUp, putBack, dropHeld, turnHeld, zoomHeld, cancelHeld, updateHeld } from './exhibits.js?v=5';
 
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const AUTO_SPIN = 0.35;   // рад/сек

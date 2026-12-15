@@ -380,7 +380,8 @@ function shardsFor(slot, K) {
   const out = [], matCache = new Map();
   geos.forEach((g, gi) => {
     const src = meshes[gi].material;
-    if (!matCache.has(src)) { const m = src.clone(); m.side = THREE.DoubleSide; matCache.set(src, m); }
+    // оройн өнгө = хөндий савны дотор талын хуурамч сүүдэр (гангар шаазан): хэлтэрхий гэрэлд хэвтэх тул хэрэглэхгүй
+    if (!matCache.has(src)) { const m = src.clone(); m.side = THREE.DoubleSide; m.vertexColors = false; matCache.set(src, m); }
     const mat = matCache.get(src), pos = g.attributes.position, n = pos.count / 3, owner = new Int16Array(n);
     const bins = seeds.map(() => []);
     for (let i = 0; i < n; i++) {
